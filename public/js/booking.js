@@ -45,6 +45,10 @@
         $('studio-list').textContent = '';
         $('slots').textContent = '';
         $('my-bookings').textContent = '';
+        $('cart-count').textContent = '0';
+        $('cart-count').hidden = true;
+        $('cart-summary').textContent = 'Jadwal dan status booking.';
+        if ($('cart-dialog').open) $('cart-dialog').close();
         $('no-bookings').hidden = true;
         $('summary').hidden = true;
         $('tz-label').textContent = '';

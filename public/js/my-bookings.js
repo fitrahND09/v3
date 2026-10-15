@@ -13,6 +13,11 @@
         const ul = $('my-bookings');
         ul.textContent = '';
         $('no-bookings').hidden = list.length > 0;
+        $('cart-count').textContent = String(list.length);
+        $('cart-count').hidden = list.length === 0;
+        $('cart-summary').textContent = list.length
+          ? list.length + ' booking tersimpan di akunmu.'
+          : 'Jadwal dan status booking.';
 
         // Yang akan datang dulu (paling dekat di atas), lalu riwayat (terbaru di atas).
         const upcoming = list

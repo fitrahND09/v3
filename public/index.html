@@ -3,63 +3,94 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>Login Google dan Data Diri</title>
+  <meta name="color-scheme" content="light">
+  <title>Creator Studio · Booking Studio Foto</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-  <main>
-    <div class="card">
-      <p id="loading" class="muted">Memuat...</p>
+  <main class="site-main">
+    <p id="loading" class="loading-state">Memuat Creator Studio...</p>
 
-      <!-- Tampilan 1: belum login -->
-      <section id="view-login" hidden>
-        <h1>Masuk</h1>
-        <p class="muted">Gunakan akun Google untuk melanjutkan.</p>
-        <div id="g-btn" class="g-wrap"></div>
-        <p id="login-msg" class="msg" role="alert"></p>
-      </section>
+    <section id="view-login" class="login-card" hidden>
+      <a class="brand brand-login" href="/" aria-label="Creator Studio">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span><strong>CREATOR STUDIO</strong><small>STUDIO FOTO · TANJUNGPINANG</small></span>
+      </a>
+      <p class="eyebrow">Selamat datang</p>
+      <h1>Abadikan momen istimewamu.</h1>
+      <p class="muted login-copy">Masuk untuk memilih paket, studio, dan jadwal pemotretan.</p>
+      <div id="g-btn" class="g-wrap"></div>
+      <p id="login-msg" class="msg" role="alert"></p>
+      <div class="login-note"><span aria-hidden="true">✦</span> Cerita indah, tersimpan selamanya.</div>
+    </section>
 
-      <!-- Tampilan 2: sudah login, tampilkan form data diri -->
-      <section id="view-app" hidden>
-        <div class="user">
-          <img id="avatar" alt="Foto profil Google" referrerpolicy="no-referrer" hidden>
-          <div class="user-info">
-            <strong id="u-name"></strong>
-            <span id="u-email" class="muted"></span>
-          </div>
-          <button type="button" id="btn-logout" class="link">Keluar</button>
+    <section id="view-app" class="app-layout" hidden>
+      <header class="site-header">
+        <a class="brand" href="/" aria-label="Creator Studio">
+          <span class="brand-mark" aria-hidden="true">C</span>
+          <span><strong>CREATOR STUDIO</strong><small>STUDIO FOTO · TANJUNGPINANG</small></span>
+        </a>
+        <div class="header-greeting">
+          <span>Selamat datang, <strong id="u-name"></strong></span>
+          <small id="u-email" class="muted"></small>
+        </div>
+        <nav class="header-actions" aria-label="Menu akun">
+          <button type="button" id="btn-cart" class="header-action" aria-haspopup="dialog" aria-controls="cart-dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h8.7a2 2 0 0 0 1.9-1.4L21 8H6"></path><circle cx="10" cy="20" r="1"></circle><circle cx="18" cy="20" r="1"></circle></svg>
+            <span>Keranjang</span>
+            <span id="cart-count" class="cart-count" hidden>0</span>
+          </button>
+          <button type="button" id="btn-profile" class="header-action profile-action" aria-pressed="false" aria-controls="panel-profil">
+            <span class="profile-avatar-wrap">
+              <img id="avatar" alt="" referrerpolicy="no-referrer" hidden>
+              <svg class="profile-fallback" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-3.4 3.1-5.2 7-5.2s6.3 1.8 7 5.2"></path></svg>
+            </span>
+            <span>Profil</span>
+          </button>
+        </nav>
+      </header>
+
+      <section id="panel-booking" class="app-panel" aria-labelledby="booking-heading">
+        <div class="booking-hero">
+          <p class="eyebrow">Ruang untuk cerita istimewa</p>
+          <h1 id="booking-heading">Momen indahmu, <em>dimulai di sini.</em></h1>
+          <p>Pilih paket foto, studio, dan waktu yang paling pas untukmu.</p>
         </div>
 
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" id="tab-booking" class="tab" aria-selected="true" aria-controls="panel-booking">Booking</button>
-          <button type="button" role="tab" id="tab-profil" class="tab" aria-selected="false" aria-controls="panel-profil">Data diri</button>
-        </div>
-
-        <!-- Tab 1: booking studio -->
-        <div id="panel-booking" role="tabpanel" aria-labelledby="tab-booking">
+        <section class="booking-card">
           <p id="booking-gate" class="notice" hidden>
             Lengkapi data diri (nama, no HP, alamat) dulu sebelum booking.
             <button type="button" id="goto-profil" class="link">Isi data diri</button>
           </p>
 
-          <h2>Pilih jenis pemotretan</h2>
-          <div id="shoot-category-list" class="chips shoot-categories"></div>
-          <div id="shoot-type-list" class="shoot-types" hidden></div>
-          <p id="shoot-type-msg" class="msg" role="status">Pilih kategori pemotretan terlebih dahulu.</p>
+          <div class="booking-columns">
+            <section class="booking-block">
+              <p class="step-label"><span>01</span> Paket pemotretan</p>
+              <h2>Pilih jenis pemotretan</h2>
+              <div id="shoot-category-list" class="chips shoot-categories"></div>
+              <div id="shoot-type-list" class="shoot-types" hidden></div>
+              <p id="shoot-type-msg" class="msg" role="status">Pilih kategori pemotretan terlebih dahulu.</p>
+            </section>
 
-          <h2>Pilih studio</h2>
-          <div id="studio-list" class="chips"></div>
+            <section class="booking-block">
+              <p class="step-label"><span>02</span> Ruang dan tanggal</p>
+              <h2>Pilih studio</h2>
+              <div id="studio-list" class="chips"></div>
+              <label for="tanggal">Tanggal pemotretan</label>
+              <input id="tanggal" name="tanggal" type="date">
+            </section>
+          </div>
 
-          <label for="tanggal">Tanggal</label>
-          <input id="tanggal" name="tanggal" type="date">
-
-          <h2>Pilih jam <span id="tz-label" class="muted small"></span></h2>
-          <div id="slots" class="slots"></div>
-          <p id="slots-msg" class="msg" role="status"></p>
+          <section class="booking-block time-block">
+            <p class="step-label"><span>03</span> Waktu pilihanmu</p>
+            <h2>Pilih jam <span id="tz-label" class="muted small"></span></h2>
+            <div id="slots" class="slots"></div>
+            <p id="slots-msg" class="msg" role="status"></p>
+          </section>
 
           <div id="summary" class="summary" hidden>
+            <span class="summary-kicker">RINGKASAN PILIHAN</span>
             <strong id="sum-title"></strong>
             <span id="sum-detail" class="muted"></span>
           </div>
@@ -69,45 +100,81 @@
             <label><input type="radio" name="paymentType" value="dp"> DP 50% <strong id="payment-dp-amount"></strong></label>
             <small id="payment-dp-note" class="muted"></small>
           </fieldset>
-          <button type="button" id="btn-book" class="btn-primary" disabled>Pesan</button>
+          <button type="button" id="btn-book" class="btn-primary" disabled>Pesan jadwal</button>
           <p id="booking-msg" class="msg" role="status"></p>
-
-          <h2>Booking saya</h2>
-          <p id="no-bookings" class="muted" hidden>Belum ada booking.</p>
-          <ul id="my-bookings" class="bookings"></ul>
-          <p id="mybookings-msg" class="msg" role="status"></p>
-        </div>
-
-        <!-- Tab 2: data diri -->
-        <div id="panel-profil" role="tabpanel" aria-labelledby="tab-profil" hidden>
-        <h2>Data diri</h2>
-        <span id="profile-status" class="badge"></span>
-
-        <form id="profile-form" novalidate>
-          <label for="nama">Nama lengkap</label>
-          <input id="nama" name="nama" type="text" autocomplete="name" maxlength="100" required>
-          <small id="err-nama" class="err"></small>
-
-          <label for="noHp">No. HP</label>
-          <input id="noHp" name="noHp" type="tel" inputmode="tel" autocomplete="tel" placeholder="081234567890" required>
-          <small id="err-noHp" class="err"></small>
-
-          <label for="alamat">Alamat</label>
-          <textarea id="alamat" name="alamat" rows="3" maxlength="500" autocomplete="street-address" required></textarea>
-          <small id="err-alamat" class="err"></small>
-
-          <button type="submit" id="btn-save" class="btn-primary">Simpan</button>
-          <p id="form-msg" class="msg" role="status"></p>
-        </form>
-        </div>
+        </section>
       </section>
-    </div>
 
-    <details>
+      <section id="panel-profil" class="app-panel profile-panel" aria-labelledby="profile-heading" hidden>
+        <button type="button" id="back-booking" class="back-link">
+          <span aria-hidden="true">←</span> Kembali ke booking
+        </button>
+        <section class="profile-card">
+          <p class="eyebrow">Akunmu</p>
+          <h1 id="profile-heading">Data diri</h1>
+          <p class="muted profile-copy">Lengkapi informasi agar studio dapat menghubungimu tentang jadwal pemotretan.</p>
+          <div class="profile-overview">
+            <div class="profile-avatar-large" aria-hidden="true">
+              <img id="profile-avatar" alt="" referrerpolicy="no-referrer" hidden>
+              <svg class="profile-fallback" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-3.4 3.1-5.2 7-5.2s6.3 1.8 7 5.2"></path></svg>
+            </div>
+            <div class="profile-overview-text">
+              <strong id="profile-name"></strong>
+              <span id="profile-email" class="muted small"></span>
+            </div>
+            <span id="profile-status" class="badge"></span>
+          </div>
+
+          <form id="profile-form" novalidate>
+            <label for="nama">Nama lengkap</label>
+            <input id="nama" name="nama" type="text" autocomplete="name" maxlength="100" required>
+            <small id="err-nama" class="err"></small>
+
+            <label for="noHp">No. HP</label>
+            <input id="noHp" name="noHp" type="tel" inputmode="tel" autocomplete="tel" placeholder="081234567890" required>
+            <small id="err-noHp" class="err"></small>
+
+            <label for="alamat">Alamat</label>
+            <textarea id="alamat" name="alamat" rows="3" maxlength="500" autocomplete="street-address" required></textarea>
+            <small id="err-alamat" class="err"></small>
+
+            <div class="profile-form-actions">
+              <button type="submit" id="btn-save" class="btn-primary">Simpan data diri</button>
+              <button type="button" id="btn-logout" class="logout-button">Keluar</button>
+            </div>
+            <p id="form-msg" class="msg" role="status"></p>
+          </form>
+        </section>
+      </section>
+
+      <footer class="site-footer">
+        <span>CREATOR STUDIO</span>
+        <span>Yuk abadikan momen indahmu bersama kami.</span>
+      </footer>
+    </section>
+
+    <details class="debug-details">
       <summary>Respons API terakhir</summary>
       <pre id="debug">Belum ada permintaan.</pre>
     </details>
   </main>
+
+  <dialog class="cart-dialog" id="cart-dialog" aria-labelledby="cart-heading">
+    <div class="cart-dialog-header">
+      <div>
+        <p class="eyebrow">Ruang bookingmu</p>
+        <h2 id="cart-heading">Booking saya</h2>
+        <p id="cart-summary" class="muted small">Jadwal dan status booking.</p>
+      </div>
+      <button type="button" id="cart-close" class="icon-close" aria-label="Tutup keranjang">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+      </button>
+    </div>
+    <p id="no-bookings" class="empty-bookings" hidden>Belum ada booking. Pilih jadwal foto untuk memulai.</p>
+    <ul id="my-bookings" class="bookings"></ul>
+    <p id="mybookings-msg" class="msg" role="status"></p>
+    <button type="button" id="cart-continue" class="cart-continue">Lanjut pilih jadwal</button>
+  </dialog>
 
   <dialog class="change-dialog" id="change-request-dialog">
     <form id="change-request-form">
@@ -140,4 +207,3 @@
   <script src="/js/app.js" defer></script>
 </body>
 </html>
-

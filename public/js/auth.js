@@ -11,14 +11,21 @@
         const profile = user.profile || {};
         $('u-name').textContent = user.name || user.email;
         $('u-email').textContent = user.email;
+        $('profile-name').textContent = user.name || user.email;
+        $('profile-email').textContent = user.email;
 
         const avatar = $('avatar');
+        const profileAvatar = $('profile-avatar');
         if (user.picture) {
           avatar.src = user.picture;
           avatar.hidden = false;
+          profileAvatar.src = user.picture;
+          profileAvatar.hidden = false;
         } else {
           avatar.removeAttribute('src');
           avatar.hidden = true;
+          profileAvatar.removeAttribute('src');
+          profileAvatar.hidden = true;
         }
 
         // Kalau belum pernah mengisi, nama diisi otomatis dari nama akun Google.

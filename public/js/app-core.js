@@ -83,9 +83,10 @@
       weekday: 'long', day: 'numeric', month: 'short', year: 'numeric',
     });
   };
-  App.selectTab = (name) => ['booking', 'profil'].forEach((tab) => {
-    const on = tab === name;
-    App.$('tab-' + tab).setAttribute('aria-selected', String(on));
-    App.$('panel-' + tab).hidden = !on;
-  });
+  App.selectTab = (name) => {
+    const profileOn = name === 'profil';
+    App.$('panel-booking').hidden = profileOn;
+    App.$('panel-profil').hidden = !profileOn;
+    App.$('btn-profile').setAttribute('aria-pressed', String(profileOn));
+  };
 })();
