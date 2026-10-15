@@ -10,6 +10,7 @@
     usersForCreate: null,
     bookings: [],
     bookingById: new Map(),
+    bookingUserId: '',
     changeRequests: [],
     changeRequestById: new Map(),
     editingBooking: null,
@@ -18,6 +19,7 @@
     changePage: 1,
     userPage: 1,
     userQuery: '',
+    todayDate: '',
     googleClientId: '',
     googleInitialized: false,
     slotRequest: 0,
@@ -230,6 +232,7 @@
   async function loadSummary() {
     const data = await api('/api/admin/summary');
     const summary = data.summary;
+    state.todayDate = summary.today;
     $('stat-users').textContent = String(summary.users);
     $('stat-bookings').textContent = String(summary.bookings);
     $('stat-active').textContent = String(summary.activeBookings);
@@ -244,9 +247,38 @@
     const params = new URLSearchParams({ page: String(page), limit: '25' });
     const date = $('filter-booking-date').value;
     const status = $('filter-booking-status').value;
+    const scope = $('filter-booking-scope').value;
     if (date) params.set('date', date);
     if (status) params.set('status', status);
+    if (scope) params.set('scope', scope);
+    if (state.bookingUserId) params.set('userId', state.bookingUserId);
     return params.toString();
+  }
+
+  function clearBookingUserFilter() {
+    state.bookingUserId = '';
+    $('booking-user-filter').hidden = true;
+    $('booking-user-filter').textContent = '';
+  }
+
+  function openBookingList({ date = '', scope = '' } = {}) {
+    clearBookingUserFilter();
+    $('filter-booking-date').value = date;
+    $('filter-booking-status').value = '';
+    $('filter-booking-scope').value = scope;
+    showPanel('bookings');
+  }
+
+  function openUserBookings(user) {
+    state.bookingUserId = user.id;
+    const profile = user.profile || {};
+    const name = profile.nama || user.name || 'Pengguna';
+    $('booking-user-filter').textContent = 'Booking milik ' + name + (user.email ? ' (' + user.email + ')' : '');
+    $('booking-user-filter').hidden = false;
+    $('filter-booking-date').value = '';
+    $('filter-booking-status').value = '';
+    $('filter-booking-scope').value = '';
+    showPanel('bookings');
   }
 
   async function loadBookings(page) {
@@ -275,7 +307,7 @@
       const row = document.createElement('tr');
       const cell = document.createElement('td');
       cell.className = 'table-empty';
-      cell.colSpan = 5;
+      cell.colSpan = 6;
       cell.textContent = 'Pengguna tidak ditemukan.';
       row.appendChild(cell);
       target.appendChild(row);
@@ -288,6 +320,14 @@
         row.appendChild(makeCell(profile.noHp));
         row.appendChild(makeCell(profile.alamat, 'address-cell'));
         row.appendChild(makeCell(displayDateTime(user.lastLoginAt)));
+        const bookingCell = document.createElement('td');
+        const viewBookings = document.createElement('button');
+        viewBookings.type = 'button';
+        viewBookings.className = 'button-mini';
+        viewBookings.textContent = 'Lihat booking';
+        viewBookings.addEventListener('click', () => openUserBookings(user));
+        bookingCell.appendChild(viewBookings);
+        row.appendChild(bookingCell);
         target.appendChild(row);
       });
     }
@@ -842,6 +882,16 @@
   document.querySelectorAll('.nav-button').forEach((button) => {
     button.addEventListener('click', () => showPanel(button.dataset.panel));
   });
+  $('open-users').addEventListener('click', () => {
+    $('user-search').value = '';
+    state.userQuery = '';
+    showPanel('users');
+  });
+  $('open-all-bookings').addEventListener('click', () => openBookingList());
+  $('open-upcoming-bookings').addEventListener('click', () => openBookingList({ scope: 'upcoming' }));
+  $('open-today-bookings').addEventListener('click', () => {
+    if (state.todayDate) openBookingList({ date: state.todayDate, scope: 'active' });
+  });
   document.querySelectorAll('[data-go-panel]').forEach((button) => {
     button.addEventListener('click', () => showPanel(button.dataset.goPanel));
   });
@@ -853,8 +903,10 @@
     loadBookings(1).catch(showRequestError);
   });
   $('clear-booking-filter').addEventListener('click', () => {
+    clearBookingUserFilter();
     $('filter-booking-date').value = '';
     $('filter-booking-status').value = '';
+    $('filter-booking-scope').value = '';
     loadBookings(1).catch(showRequestError);
   });
   $('user-search-form').addEventListener('submit', (event) => {

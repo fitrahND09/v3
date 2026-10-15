@@ -235,7 +235,7 @@ Di menu **Permintaan perubahan**, admin melihat nama, email, dan nomor HP pemoho
 | GET | /api/admin/me | Memastikan akun saat ini termasuk admin |
 | GET | /api/admin/summary | Ringkasan jumlah pengguna dan booking |
 | GET | /api/admin/users?q=...&page=1&limit=25 | Daftar/pencarian pengguna, termasuk profil |
-| GET | /api/admin/bookings?date=YYYY-MM-DD&status=confirmed&page=1&limit=25 | Daftar booking dan filter |
+| GET | /api/admin/bookings?date=YYYY-MM-DD&status=confirmed&scope=upcoming&userId=...&page=1&limit=25 | Daftar booking dan filter tanggal, status, jadwal aktif/mendatang, atau pengguna |
 | POST | /api/admin/bookings | Buat booking terkonfirmasi atas nama pengguna terdaftar |
 | PUT | /api/admin/bookings/:id | Ubah jadwal atau batalkan booking |
 | DELETE | /api/admin/bookings/:id | Batalkan booking dan lepaskan slot, riwayat tetap tersimpan |
@@ -248,3 +248,5 @@ Di menu **Permintaan perubahan**, admin melihat nama, email, dan nomor HP pemoho
 - Tambahkan rate limiting dan header keamanan (misalnya paket `express-rate-limit` dan `helmet`). Ini penting untuk booking: tanpa pembatas, satu orang dengan banyak akun Google bisa memborong jadwal. Pembayaran (`PAYMENT_REQUIRED=true`) dan batas `MAX_ACTIVE_BOOKINGS` membantu, tapi bukan pengganti rate limiting.
 - Jalankan `npm run check:booking` sekali di MongoDB yang akan dipakai (lihat bagian *Supaya tidak bentrok antar pelanggan*).
 - Token disimpan di `localStorage` supaya mudah dipakai juga dari aplikasi mobile. Untuk web saja, cookie `httpOnly` lebih aman terhadap XSS.
+uji coba
+cloudflared tunnel --url http://localhost:3000

@@ -73,6 +73,9 @@ h1, h2 { font-family: 'Manrope', sans-serif; letter-spacing: -.8px; }
 .stat-card span { color: var(--muted); font-size: 12px; font-weight: 600; }
 .stat-card strong { margin: 8px 0 2px; font: 800 27px 'Manrope', sans-serif; letter-spacing: -.7px; }
 .stat-card small { color: #9aa49e; font-size: 10px; }
+.stat-card-action { width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
+.stat-card-action:hover { border-color: #b8cec0; background: #fbfdfb; box-shadow: 0 5px 16px rgba(27, 66, 43, .08); }
+.stat-card-action:focus-visible { outline: 3px solid rgba(43, 111, 69, .32); outline-offset: 3px; }
 .card { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
 .card-heading { min-height: 82px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 20px; }
 .card-heading h2 { margin: 0 0 5px; font-size: 16px; }

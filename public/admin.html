@@ -74,10 +74,10 @@
           </div>
 
           <div class="stat-grid">
-            <article class="stat-card"><span>Total pengguna</span><strong id="stat-users">—</strong><small>Akun terdaftar</small></article>
-            <article class="stat-card"><span>Total booking</span><strong id="stat-bookings">—</strong><small>Termasuk riwayat</small></article>
-            <article class="stat-card"><span>Booking mendatang</span><strong id="stat-active">—</strong><small>Jadwal aktif</small></article>
-            <article class="stat-card"><span>Jadwal hari ini</span><strong id="stat-today">—</strong><small id="stat-today-date">WIB</small></article>
+            <button type="button" class="stat-card stat-card-action" id="open-users" aria-label="Lihat semua pengguna"><span>Total pengguna</span><strong id="stat-users">—</strong><small>Akun terdaftar</small></button>
+            <button type="button" class="stat-card stat-card-action" id="open-all-bookings" aria-label="Lihat semua booking"><span>Total booking</span><strong id="stat-bookings">—</strong><small>Termasuk riwayat</small></button>
+            <button type="button" class="stat-card stat-card-action" id="open-upcoming-bookings" aria-label="Lihat booking mendatang"><span>Booking mendatang</span><strong id="stat-active">—</strong><small>Jadwal aktif</small></button>
+            <button type="button" class="stat-card stat-card-action" id="open-today-bookings" aria-label="Lihat jadwal aktif hari ini"><span>Jadwal hari ini</span><strong id="stat-today">—</strong><small id="stat-today-date">WIB</small></button>
           </div>
 
           <article class="card">
@@ -116,9 +116,17 @@
                 <option value="expired">Kedaluwarsa</option>
               </select>
             </label>
+            <label class="filter-field">Jenis jadwal
+              <select id="filter-booking-scope">
+                <option value="">Semua booking</option>
+                <option value="active">Jadwal aktif</option>
+                <option value="upcoming">Booking mendatang</option>
+              </select>
+            </label>
             <button class="button button-secondary" type="submit">Terapkan filter</button>
             <button class="button button-quiet" type="button" id="clear-booking-filter">Reset</button>
           </form>
+          <p class="muted small" id="booking-user-filter" hidden></p>
           <article class="card">
             <div class="table-wrap">
               <table>
@@ -185,8 +193,8 @@
           <article class="card">
             <div class="table-wrap">
               <table class="user-table">
-                <thead><tr><th>Nama</th><th>Email</th><th>No. HP</th><th>Alamat</th><th>Login terakhir</th></tr></thead>
-                <tbody id="user-rows"><tr><td colspan="5" class="table-empty">Memuat data...</td></tr></tbody>
+                <thead><tr><th>Nama</th><th>Email</th><th>No. HP</th><th>Alamat</th><th>Login terakhir</th><th>Booking</th></tr></thead>
+                <tbody id="user-rows"><tr><td colspan="6" class="table-empty">Memuat data...</td></tr></tbody>
               </table>
             </div>
             <div class="pagination">

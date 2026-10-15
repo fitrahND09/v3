@@ -275,6 +275,21 @@ router.get('/bookings', async (req, res) => {
   await expireStaleHolds();
   const { page, limit, skip } = pagination(req.query);
   const filter = {};
+  const scope = typeof req.query.scope === 'string' ? req.query.scope : '';
+  if (scope && !['active', 'upcoming'].includes(scope)) {
+    return res.status(422).json({ error: 'Filter jenis jadwal tidak valid.' });
+  }
+  if (scope === 'active') filter.active = true;
+  if (scope === 'upcoming') {
+    filter.active = true;
+    filter.startAt = { $gt: new Date() };
+  }
+  if (typeof req.query.userId === 'string' && req.query.userId) {
+    if (!validId(req.query.userId)) {
+      return res.status(422).json({ error: 'Filter pengguna tidak valid.' });
+    }
+    filter.user = req.query.userId;
+  }
   if (typeof req.query.date === 'string' && req.query.date) {
     if (!B.isValidDate(req.query.date)) {
       return res.status(422).json({ error: 'Filter tanggal harus berformat YYYY-MM-DD.' });
