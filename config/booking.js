@@ -19,6 +19,7 @@ module.exports = {
     { id: 'group', name: 'GROUP' },
     { id: 'maternity', name: 'MATERNITY' },
     { id: 'baby', name: 'BABY' },
+    { id: 'graduation', name: 'GRADUATION' },
   ],
   SHOOT_TYPES: [
     {
@@ -112,6 +113,25 @@ module.exports = {
         '5 edit + cetak 4R',
         'Maksimal pemotretan 20 menit, dihitung dari jam booking',
         'Semua file diberikan gratis',
+      ],
+    },
+    {
+      id: 'graduation_regular', category: 'graduation', name: 'GRADUATION REGULAR', price: 550000,
+      people: '1–5 orang (1 paket, 1 orang wisuda)',
+      details: [
+        '2 background dalam 1 ruang studio',
+        '2 edit + cetak 20×30 + bingkai',
+        '5 edit + cetak 4R',
+      ],
+    },
+    {
+      id: 'graduation_premium', category: 'graduation', name: 'GRADUATION PREMIUM', price: 800000,
+      people: '1–7 orang (1 paket, 1 orang wisuda)',
+      details: [
+        '2 background dalam 1 ruang studio',
+        '1 edit + cetak 30×40 + bingkai',
+        '2 edit + cetak 20×30 + bingkai',
+        '5 edit + cetak 4R',
       ],
     },
   ],
