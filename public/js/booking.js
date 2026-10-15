@@ -50,6 +50,7 @@
         $('tz-label').textContent = '';
         $('btn-book').disabled = true;
         $('btn-book').textContent = 'Pesan';
+        document.querySelector('input[name="paymentType"][value="full"]').checked = true;
         ['slots-msg', 'booking-msg', 'mybookings-msg'].forEach((id) => setMsg($(id), ''));
       }
 
@@ -190,6 +191,23 @@
       }
 
       // Ringkasan pilihan + petunjuk di bawah daftar jam
+      function selectedPaymentType() {
+        const selected = document.querySelector('input[name="paymentType"]:checked');
+        return selected ? selected.value : 'full';
+      }
+
+      function renderPaymentOptions(shootType) {
+        const options = $('payment-options');
+        const visible = Boolean(bk.cfg && bk.cfg.paymentRequired && shootType);
+        options.hidden = !visible;
+        if (!visible) return;
+
+        const deposit = Math.round(shootType.price / 2);
+        $('payment-full-amount').textContent = rupiah(shootType.price);
+        $('payment-dp-amount').textContent = rupiah(deposit);
+        $('payment-dp-note').textContent = 'Sisa setelah DP: ' + rupiah(shootType.price - deposit) + '.';
+      }
+
       function paintSlots() {
         $('slots').querySelectorAll('.slot').forEach((btn) => {
           btn.setAttribute('aria-pressed', String(btn.dataset.start === bk.startTime));
@@ -206,9 +224,10 @@
         const studio = bk.cfg && bk.cfg.studios.find((s) => s.id === bk.studio);
         const shootType = bk.cfg && bk.cfg.shootTypes.find((type) => type.id === bk.shootTypeId);
         const slot = bk.slots.find((s) => s.start === bk.startTime);
+        renderPaymentOptions(shootType);
         if (shootType && studio && slot) {
           $('sum-title').textContent = shootType.name + ' · ' + studio.name + ' · ' + slot.start + '–' + slot.end + ' ' + bk.cfg.timezone;
-          $('sum-detail').textContent = tanggalIndo($('tanggal').value) + ' · ' + rupiah(shootType.price);
+          $('sum-detail').textContent = tanggalIndo($('tanggal').value) + ' · Harga paket ' + rupiah(shootType.price);
           $('summary').hidden = false;
         } else {
           $('summary').hidden = true;
@@ -310,6 +329,9 @@
     setMsg($('booking-msg'), '');
     loadSlots();
   });
+  document.querySelectorAll('input[name="paymentType"]').forEach((input) => {
+    input.addEventListener('change', () => paintSlots());
+  });
 
   $('btn-book').addEventListener('click', async () => {
     if ($('btn-book').disabled) return;
@@ -319,6 +341,7 @@
       studio: bk.studio,
       date: $('tanggal').value,
       startTime: bk.startTime,
+      paymentType: bk.cfg && bk.cfg.paymentRequired ? selectedPaymentType() : 'full',
     };
     bk.busy = true;
     updateBookButton();

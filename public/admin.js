@@ -175,7 +175,17 @@
       statusCell.appendChild(warning);
     }
     row.appendChild(statusCell);
-    row.appendChild(makeCell(rupiah(booking.amount)));
+    const amountCell = makeCell(rupiah(booking.amount));
+    if (booking.paymentType && booking.paymentAmount > 0) {
+      const paymentInfo = document.createElement('small');
+      paymentInfo.textContent = booking.paidAt
+        ? (booking.remainingAmount > 0
+          ? 'DP dibayar ' + rupiah(booking.paidAmount) + ' · Sisa ' + rupiah(booking.remainingAmount)
+          : 'Lunas ' + rupiah(booking.paidAmount || booking.amount))
+        : (booking.paymentType === 'dp' ? 'DP 50%' : 'Bayar lunas') + ' · ' + rupiah(booking.paymentAmount);
+      amountCell.appendChild(paymentInfo);
+    }
+    row.appendChild(amountCell);
 
     if (withActions) {
       const actions = document.createElement('td');

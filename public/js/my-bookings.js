@@ -35,6 +35,20 @@
           when.className = 'muted small';
           when.textContent = tanggalIndo(b.date) + ' · ' + rupiah(b.amount);
           main.append(title, when);
+          if (b.paymentType && b.paymentAmount > 0) {
+            const paymentInfo = document.createElement('span');
+            paymentInfo.className = 'muted small';
+            if (b.paidAt) {
+              paymentInfo.textContent = b.remainingAmount > 0
+                ? 'DP dibayar ' + rupiah(b.paidAmount) + ' · Sisa pembayaran ' + rupiah(b.remainingAmount)
+                : 'Pembayaran lunas ' + rupiah(b.paidAmount || b.amount);
+            } else {
+              paymentInfo.textContent = (b.paymentType === 'dp' ? 'DP 50%' : 'Lunas') +
+                ' dipilih: ' + rupiah(b.paymentAmount) +
+                (b.paymentType === 'dp' ? ' · Sisa setelah DP ' + rupiah(Math.max(0, b.amount - b.paymentAmount)) : '');
+            }
+            main.appendChild(paymentInfo);
+          }
           if (b.status === 'pending_payment' && b.expiresAt) {
             const hold = document.createElement('span');
             hold.className = 'muted small';
@@ -82,7 +96,8 @@
             const payButton = document.createElement('button');
             payButton.type = 'button';
             payButton.className = 'btn-small change';
-            payButton.textContent = 'Bayar ' + rupiah(b.amount);
+            payButton.textContent = (b.paymentType === 'dp' ? 'Bayar DP ' : 'Bayar lunas ') +
+              rupiah(b.paymentAmount || b.amount);
             payButton.addEventListener('click', () => App.payments.startPayment(b, payButton));
             side.appendChild(payButton);
           }

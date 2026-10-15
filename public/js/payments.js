@@ -133,6 +133,7 @@
         try {
           const payment = await api('/api/bookings/' + booking.id + '/payment', {
             method: 'POST', auth: true, timeoutMs: 20000,
+            body: { paymentType: booking.paymentType || 'full' },
           });
           if (epoch !== bk.epoch) return;
           if (validSnapRedirectUrl(payment.redirectUrl)) {
@@ -178,7 +179,8 @@
         } finally {
           if (epoch === bk.epoch) {
             button.disabled = false;
-            button.textContent = 'Bayar ' + rupiah(booking.amount);
+            button.textContent = (booking.paymentType === 'dp' ? 'Bayar DP ' : 'Bayar lunas ') +
+              rupiah(booking.paymentAmount || booking.amount);
           }
         }
       }

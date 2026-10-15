@@ -63,6 +63,12 @@
             <strong id="sum-title"></strong>
             <span id="sum-detail" class="muted"></span>
           </div>
+          <fieldset id="payment-options" class="payment-options" hidden>
+            <legend>Pilih pembayaran</legend>
+            <label><input type="radio" name="paymentType" value="full" checked> Bayar lunas <strong id="payment-full-amount"></strong></label>
+            <label><input type="radio" name="paymentType" value="dp"> DP 50% <strong id="payment-dp-amount"></strong></label>
+            <small id="payment-dp-note" class="muted"></small>
+          </fieldset>
           <button type="button" id="btn-book" class="btn-primary" disabled>Pesan</button>
           <p id="booking-msg" class="msg" role="status"></p>
 

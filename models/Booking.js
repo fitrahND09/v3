@@ -22,6 +22,9 @@ const bookingSchema = new mongoose.Schema(
 
     // Untuk pembayaran (Midtrans)
     amount: { type: Number, required: true }, // harga saat booking dibuat (rupiah)
+    paymentType: { type: String, enum: ['full', 'dp'], default: null },
+    paymentAmount: { type: Number, default: null }, // nominal pembayaran awal yang dipilih
+    paidAmount: { type: Number, default: 0 }, // nominal yang benar-benar sudah dibayar
     orderId: { type: String, required: true, unique: true }, // dipakai sebagai order_id Midtrans
     expiresAt: { type: Date }, // batas bayar untuk status pending_payment
     paidAt: { type: Date },

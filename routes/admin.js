@@ -41,6 +41,11 @@ function serializeUser(user) {
 
 function serializeBooking(booking) {
   const studio = B.getStudio(booking.studio);
+  const paidAmount = Number.isFinite(booking.paidAmount) && booking.paidAmount > 0
+    ? booking.paidAmount
+    : booking.paidAt ? (booking.paymentAmount || booking.amount) : 0;
+  const paymentType = booking.paymentType || (booking.paidAt ? 'full' : null);
+  const paymentAmount = booking.paymentAmount || (booking.status === B.STATUS.PENDING ? booking.amount : null);
   const user = booking.user && typeof booking.user === 'object' && booking.user.email
     ? serializeUser(booking.user)
     : null;
@@ -57,6 +62,10 @@ function serializeBooking(booking) {
     status: booking.status,
     active: Boolean(booking.active),
     amount: booking.amount,
+    paymentType,
+    paymentAmount,
+    paidAmount,
+    remainingAmount: Math.max(0, booking.amount - paidAmount),
     orderId: booking.orderId,
     expiresAt: booking.expiresAt || null,
     paidAt: booking.paidAt || null,

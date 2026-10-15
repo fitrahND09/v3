@@ -40,6 +40,10 @@ async function sendPaymentConfirmationEmail(bookingId) {
         startTime: booking.startTime,
         endTime: booking.endTime,
         amount: booking.amount,
+        paymentType: booking.paymentType || 'full',
+        paymentAmount: booking.paymentAmount || booking.amount,
+        paidAmount: booking.paidAmount > 0 ? booking.paidAmount : (booking.paymentAmount || booking.amount),
+        remainingAmount: Math.max(0, booking.amount - (booking.paidAmount > 0 ? booking.paidAmount : (booking.paymentAmount || booking.amount))),
         orderId: booking.orderId,
         paidAt: booking.paidAt,
       });
@@ -75,6 +79,15 @@ function serializeBooking(b, now = new Date(), changeRequest = null) {
   const studio = B.getStudio(b.studio);
   const upcoming = Boolean(b.active && b.startAt > now);
   const changeStatus = changeRequest && changeRequest.status;
+  const canPay = Boolean(
+    cfg.PAYMENT_REQUIRED && midtrans.isConfigured() && b.active &&
+    b.status === B.STATUS.PENDING && b.expiresAt && b.expiresAt > now
+  );
+  const paymentType = b.paymentType || (canPay || b.paidAt ? 'full' : null);
+  const paymentAmount = b.paymentAmount || (canPay ? b.amount : null);
+  const paidAmount = Number.isFinite(b.paidAmount) && b.paidAmount > 0
+    ? b.paidAmount
+    : b.paidAt ? (b.paymentAmount || b.amount) : 0;
   const scheduleChangeRequest = changeRequest
     ? {
         id: String(changeRequest._id),
@@ -99,15 +112,16 @@ function serializeBooking(b, now = new Date(), changeRequest = null) {
     endTime: b.endTime,
     status: b.status,
     amount: b.amount,
+    paymentType,
+    paymentAmount,
+    paidAmount,
+    remainingAmount: Math.max(0, b.amount - paidAmount),
     orderId: b.orderId,
     expiresAt: b.expiresAt || null,
     paidAt: b.paidAt || null,
     paymentStatus: b.paymentStatus || null,
     paymentIssue: b.paymentIssue || null,
-    canPay: Boolean(
-      cfg.PAYMENT_REQUIRED && midtrans.isConfigured() && b.active &&
-      b.status === B.STATUS.PENDING && b.expiresAt && b.expiresAt > now
-    ),
+    canPay,
     createdAt: b.createdAt || null,
     upcoming, // belum lewat dan masih memegang jadwal
     canCancel: upcoming && !b.paidAt,
@@ -155,6 +169,11 @@ function sameAmount(value, expected) {
   return Number.isFinite(amount) && amount === expected;
 }
 
+function getPaymentAmount(booking, paymentType = booking.paymentType || 'full') {
+  if (Number.isFinite(booking.paymentAmount) && booking.paymentAmount > 0) return booking.paymentAmount;
+  return paymentType === 'dp' ? Math.round(booking.amount / 2) : booking.amount;
+}
+
 const TERMINAL_MIDTRANS_STATUSES = new Set(['cancel', 'deny', 'expire', 'failure', 'not_found']);
 
 function isDuplicateMidtransOrderIdError(error) {
@@ -183,7 +202,7 @@ async function createSnapTransactionWithRecovery(parameters, booking, paymentReq
 
     if (
       (previousTransaction.order_id && String(previousTransaction.order_id) !== String(previousOrderId)) ||
-      (previousTransaction.gross_amount !== undefined && !sameAmount(previousTransaction.gross_amount, booking.amount))
+      (previousTransaction.gross_amount !== undefined && !sameAmount(previousTransaction.gross_amount, getPaymentAmount(booking)))
     ) {
       throw new Error('Detail transaksi lama dari Midtrans tidak cocok dengan booking ini. Periksa transaksi di dashboard Midtrans sebelum mencoba lagi.');
     }
@@ -342,6 +361,10 @@ module.exports = function bookingRoutes({ requireAuth }) {
     const errors = {};
     if (!studio) errors.studio = 'Studio harus salah satu dari: ' + cfg.STUDIOS.map((s) => s.id).join(', ') + '.';
     if (!shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
+    const paymentType = body.paymentType === undefined ? 'full' : body.paymentType;
+    if (cfg.PAYMENT_REQUIRED && !['full', 'dp'].includes(paymentType)) {
+      errors.paymentType = 'Pilih pembayaran lunas atau DP 50%.';
+    }
     const dateError = B.checkBookableDate(date, now);
     if (dateError) errors.date = dateError;
     if (!slot) errors.startTime = 'Jam tidak valid.';
@@ -360,6 +383,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
       }
 
       const needPayment = cfg.PAYMENT_REQUIRED;
+      const selectedPaymentType = needPayment ? paymentType : null;
       const booking = await Booking.create({
         user: req.user._id,
         studio: studio.id,
@@ -370,6 +394,10 @@ module.exports = function bookingRoutes({ requireAuth }) {
         endTime: slot.end,
         startAt: B.slotStartAt(date, slot.start),
         amount: shootType.price,
+        paymentType: selectedPaymentType,
+        paymentAmount: needPayment
+          ? selectedPaymentType === 'dp' ? Math.round(shootType.price / 2) : shootType.price
+          : null,
         orderId: B.newOrderId(),
         status: needPayment ? B.STATUS.PENDING : B.STATUS.CONFIRMED,
         expiresAt: needPayment ? new Date(now.getTime() + cfg.HOLD_MINUTES * 60000) : undefined,
@@ -427,11 +455,21 @@ module.exports = function bookingRoutes({ requireAuth }) {
 
     const id = req.params.id;
     if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const requestedPaymentType = body.paymentType === undefined ? 'full' : body.paymentType;
+    if (!['full', 'dp'].includes(requestedPaymentType)) {
+      return res.status(422).json({ error: 'Pilih pembayaran lunas atau DP 50%.' });
+    }
 
     try {
       await expireStaleHolds();
       let booking = await Booking.findOne({ _id: id, user: req.user._id }).select('+snapToken +snapRedirectUrl');
       if (!booking) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+      const storedPaymentType = booking.paymentType || (booking.snapToken ? 'full' : null);
+      if (storedPaymentType && storedPaymentType !== requestedPaymentType) {
+        return res.status(409).json({ error: 'Pilihan pembayaran untuk booking ini sudah ditetapkan. Lanjutkan pembayaran yang sudah dibuat.' });
+      }
+      const payableAmount = getPaymentAmount(booking, requestedPaymentType);
       if (!booking.active || booking.status !== B.STATUS.PENDING) {
         return res.status(409).json({ error: 'Booking ini tidak lagi menunggu pembayaran.' });
       }
@@ -445,7 +483,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
       }
       if (booking.snapToken && booking.snapRedirectUrl) {
         console.info('[midtrans] Reusing Snap session; redirect URL available:', Boolean(booking.snapRedirectUrl));
-        return res.json({ token: booking.snapToken, redirectUrl: booking.snapRedirectUrl || null, expiresAt: booking.expiresAt });
+        return res.json({ token: booking.snapToken, redirectUrl: booking.snapRedirectUrl || null, expiresAt: booking.expiresAt, paymentAmount: payableAmount });
       }
 
       const staleBefore = new Date(now.getTime() - 30000);
@@ -458,16 +496,22 @@ module.exports = function bookingRoutes({ requireAuth }) {
           expiresAt: { $gt: now },
           // Juga izinkan booking lama yang punya Snap token tetapi belum menyimpan redirect URL.
           snapRedirectUrl: { $in: [null, ''] },
-          $or: [{ paymentRequestAt: null }, { paymentRequestAt: { $lt: staleBefore } }],
+          $and: [
+            { $or: [{ paymentType: requestedPaymentType }, { paymentType: null }] },
+            { $or: [{ paymentRequestAt: null }, { paymentRequestAt: { $lt: staleBefore } }] },
+          ],
         },
-        { $set: { paymentRequestAt: now } },
+        { $set: { paymentRequestAt: now, paymentType: requestedPaymentType, paymentAmount: payableAmount } },
         { new: true }
       );
       if (!booking) {
         const existing = await Booking.findOne({ _id: id, user: req.user._id }).select('+snapToken +snapRedirectUrl');
         if (existing && existing.snapToken && existing.snapRedirectUrl) {
+          if ((existing.paymentType || 'full') !== requestedPaymentType) {
+            return res.status(409).json({ error: 'Pilihan pembayaran untuk booking ini sudah ditetapkan. Lanjutkan pembayaran yang sudah dibuat.' });
+          }
           console.info('[midtrans] Reusing Snap session; redirect URL available:', Boolean(existing.snapRedirectUrl));
-          return res.json({ token: existing.snapToken, redirectUrl: existing.snapRedirectUrl || null, expiresAt: existing.expiresAt });
+          return res.json({ token: existing.snapToken, redirectUrl: existing.snapRedirectUrl || null, expiresAt: existing.expiresAt, paymentAmount: existing.paymentAmount || payableAmount });
         }
         return res.status(409).json({ error: 'Sesi pembayaran sedang disiapkan. Coba lagi sebentar.' });
       }
@@ -488,13 +532,13 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const parameters = {
         transaction_details: {
           order_id: booking.orderId,
-          gross_amount: booking.amount,
+          gross_amount: payableAmount,
         },
         item_details: [{
           id: booking.shootTypeId || 'studio-' + booking.studio,
-          price: booking.amount,
+          price: payableAmount,
           quantity: 1,
-          name: (booking.shootTypeName || 'Booking studio') + ' - ' +
+          name: (requestedPaymentType === 'dp' ? 'DP 50% ' : '') + (booking.shootTypeName || 'Booking studio') + ' - ' +
             (studio ? studio.name : 'Studio ' + booking.studio) + ' ' + booking.date + ' ' + booking.startTime,
         }],
         customer_details: {
@@ -543,7 +587,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
         if (!saved) {
           return res.status(409).json({ error: 'Waktu tahan booking sudah habis. Periksa riwayat booking sebelum memesan lagi.' });
         }
-        return res.json({ token: transaction.token, redirectUrl, expiresAt: saved.expiresAt });
+        return res.json({ token: transaction.token, redirectUrl, expiresAt: saved.expiresAt, paymentAmount: payableAmount });
       } catch (err) {
         await Booking.updateOne(
           { _id: booking._id, paymentRequestAt: now },
@@ -583,7 +627,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
       if (String(payment.order_id) !== String(booking.orderId)) {
         return res.status(502).json({ error: 'Order ID pembayaran tidak cocok.' });
       }
-      if (!sameAmount(payment.gross_amount, booking.amount)) {
+      if (!sameAmount(payment.gross_amount, getPaymentAmount(booking))) {
         await Booking.updateOne({ _id: booking._id }, { $set: { paymentIssue: 'amount_mismatch' } });
         return res.status(409).json({ error: 'Nominal pembayaran tidak cocok dengan booking.' });
       }
@@ -616,6 +660,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
           $set: {
             status: B.STATUS.CONFIRMED,
             paidAt: now,
+            paidAmount: getPaymentAmount(booking),
             paymentStatus: status,
             midtransTransactionId: transactionId,
             paymentIssue: null,
@@ -713,8 +758,9 @@ module.exports = function bookingRoutes({ requireAuth }) {
         console.warn('Notifikasi Midtrans untuk booking yang tidak ditemukan:', orderId);
         return res.status(200).json({ ok: true });
       }
-      if (!sameAmount(payment.gross_amount, booking.amount) ||
-          !sameAmount(notification.gross_amount, booking.amount) ||
+      const expectedPaymentAmount = getPaymentAmount(booking);
+      if (!sameAmount(payment.gross_amount, expectedPaymentAmount) ||
+          !sameAmount(notification.gross_amount, expectedPaymentAmount) ||
           !sameAmount(payment.gross_amount, Number(notification.gross_amount))) {
         await Booking.updateOne({ _id: booking._id }, { $set: { paymentIssue: 'amount_mismatch' } });
         console.error('Nominal transaksi Midtrans tidak cocok untuk booking:', orderId);
@@ -742,6 +788,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
             $set: {
               status: B.STATUS.CONFIRMED,
               paidAt: now,
+              paidAmount: expectedPaymentAmount,
               paymentStatus: status,
               midtransTransactionId: transactionId,
               paymentIssue: null,
