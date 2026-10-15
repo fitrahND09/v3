@@ -81,6 +81,8 @@ function serializeBooking(b, now = new Date(), changeRequest = null) {
     id: b.id,
     studio: b.studio,
     studioName: studio ? studio.name : 'Studio ' + b.studio,
+    shootTypeId: b.shootTypeId || null,
+    shootTypeName: b.shootTypeName || null,
     date: b.date,
     startTime: b.startTime,
     endTime: b.endTime,
@@ -259,6 +261,8 @@ module.exports = function bookingRoutes({ requireAuth }) {
     const today = B.todayLocal();
     res.json({
       studios: cfg.STUDIOS.map(({ id, name, price }) => ({ id, name, price })),
+      shootCategories: cfg.SHOOT_CATEGORIES,
+      shootTypes: cfg.SHOOT_TYPES,
       slots: B.buildSlots(),
       timezone: cfg.TZ_LABEL,
       today,
@@ -320,11 +324,13 @@ module.exports = function bookingRoutes({ requireAuth }) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const now = new Date();
     const studio = B.getStudio(B.parseIntStrict(body.studio));
+    const shootType = B.getShootType(body.shootTypeId);
     const date = typeof body.date === 'string' ? body.date : '';
     const slot = B.buildSlots().find((s) => s.start === body.startTime);
 
     const errors = {};
     if (!studio) errors.studio = 'Studio harus salah satu dari: ' + cfg.STUDIOS.map((s) => s.id).join(', ') + '.';
+    if (!shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
     const dateError = B.checkBookableDate(date, now);
     if (dateError) errors.date = dateError;
     if (!slot) errors.startTime = 'Jam tidak valid.';
@@ -346,11 +352,13 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const booking = await Booking.create({
         user: req.user._id,
         studio: studio.id,
+        shootTypeId: shootType.id,
+        shootTypeName: shootType.name,
         date,
         startTime: slot.start,
         endTime: slot.end,
         startAt: B.slotStartAt(date, slot.start),
-        amount: studio.price,
+        amount: shootType.price,
         orderId: B.newOrderId(),
         status: needPayment ? B.STATUS.PENDING : B.STATUS.CONFIRMED,
         expiresAt: needPayment ? new Date(now.getTime() + cfg.HOLD_MINUTES * 60000) : undefined,
@@ -472,10 +480,11 @@ module.exports = function bookingRoutes({ requireAuth }) {
           gross_amount: booking.amount,
         },
         item_details: [{
-          id: 'studio-' + booking.studio,
+          id: booking.shootTypeId || 'studio-' + booking.studio,
           price: booking.amount,
           quantity: 1,
-          name: (studio ? studio.name : 'Booking studio') + ' ' + booking.date + ' ' + booking.startTime,
+          name: (booking.shootTypeName || 'Booking studio') + ' - ' +
+            (studio ? studio.name : 'Studio ' + booking.studio) + ' ' + booking.date + ' ' + booking.startTime,
         }],
         customer_details: {
           first_name: firstName,

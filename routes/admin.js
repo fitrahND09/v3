@@ -48,6 +48,8 @@ function serializeBooking(booking) {
     user,
     studio: booking.studio,
     studioName: studio ? studio.name : 'Studio ' + booking.studio,
+    shootTypeId: booking.shootTypeId || null,
+    shootTypeName: booking.shootTypeName || null,
     date: booking.date,
     startTime: booking.startTime,
     endTime: booking.endTime,
@@ -389,7 +391,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
   }
 
   const now = new Date();
-  const bookingForAmount = await Booking.findById(changeRequest.booking).select('amount');
+  const bookingForAmount = await Booking.findById(changeRequest.booking).select('amount shootTypeId');
   let updatedBooking;
   try {
     updatedBooking = await Booking.findOneAndUpdate(
@@ -411,9 +413,11 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
           startTime: target.slot.start,
           endTime: target.slot.end,
           startAt: B.slotStartAt(target.date, target.slot.start),
-          amount: target.studio.id === changeRequest.current.studio
-            ? (bookingForAmount ? bookingForAmount.amount : 0)
-            : target.studio.price,
+          amount: bookingForAmount && bookingForAmount.shootTypeId
+            ? bookingForAmount.amount
+            : target.studio.id === changeRequest.current.studio
+              ? (bookingForAmount ? bookingForAmount.amount : 0)
+              : target.studio.price,
         },
       },
       { new: true, runValidators: true }
@@ -497,8 +501,10 @@ router.post('/bookings', async (req, res) => {
   await expireStaleHolds();
   const now = new Date();
   const { errors, studio, date, slot } = validateSchedule(body, now);
+  const shootType = B.getShootType(body.shootTypeId);
+  if (!shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
   if (Object.keys(errors).length) {
-    return res.status(422).json({ error: 'Jadwal booking belum valid.', fields: errors });
+    return res.status(422).json({ error: 'Data booking belum valid.', fields: errors });
   }
 
   const user = await User.findById(body.userId).select('_id');
@@ -508,11 +514,13 @@ router.post('/bookings', async (req, res) => {
     const booking = await Booking.create({
       user: user._id,
       studio: studio.id,
+      shootTypeId: shootType.id,
+      shootTypeName: shootType.name,
       date,
       startTime: slot.start,
       endTime: slot.end,
       startAt: B.slotStartAt(date, slot.start),
-      amount: studio.price,
+      amount: shootType.price,
       orderId: B.newOrderId(),
       status: B.STATUS.CONFIRMED,
       active: true,
@@ -552,11 +560,35 @@ router.put('/bookings/:id', async (req, res) => {
     startTime: body.startTime === undefined ? booking.startTime : body.startTime,
   };
   const { errors, studio, date, slot } = validateSchedule(scheduleBody, now);
+  const shootType = body.shootTypeId === undefined ? null : B.getShootType(body.shootTypeId);
+  if (body.shootTypeId !== undefined && !shootType) {
+    errors.shootTypeId = 'Jenis pemotretan tidak valid.';
+  }
   if (Object.keys(errors).length) {
     return res.status(422).json({ error: 'Jadwal booking belum valid.', fields: errors });
   }
 
   try {
+    const set = {
+      studio: studio.id,
+      date,
+      startTime: slot.start,
+      endTime: slot.end,
+      startAt: B.slotStartAt(date, slot.start),
+      amount: shootType
+        ? shootType.price
+        : booking.shootTypeId
+          ? booking.amount
+          : studio.id === booking.studio ? booking.amount : studio.price,
+      status: B.STATUS.CONFIRMED,
+      active: true,
+      expiresAt: null,
+      cancelledAt: null,
+    };
+    if (shootType) {
+      set.shootTypeId = shootType.id;
+      set.shootTypeName = shootType.name;
+    }
     const updated = await Booking.findOneAndUpdate(
       {
         _id: booking._id,
@@ -566,20 +598,7 @@ router.put('/bookings/:id', async (req, res) => {
         date: booking.date,
         startTime: booking.startTime,
       },
-      {
-        $set: {
-          studio: studio.id,
-          date,
-          startTime: slot.start,
-          endTime: slot.end,
-          startAt: B.slotStartAt(date, slot.start),
-          amount: studio.id === booking.studio ? booking.amount : studio.price,
-          status: B.STATUS.CONFIRMED,
-          active: true,
-          expiresAt: null,
-          cancelledAt: null,
-        },
-      },
+      { $set: set },
       { new: true, runValidators: true }
     ).populate('user', 'email googleName picture profile createdAt lastLoginAt');
     if (!updated) return res.status(409).json({ error: 'Booking berubah saat sedang diedit. Muat ulang data lalu coba lagi.' });

@@ -141,7 +141,18 @@
   function makeBookingRow(booking, withActions) {
     const row = document.createElement('tr');
     row.appendChild(makeUserCell(booking.user));
-    row.appendChild(makeCell(booking.studioName));
+    const packageCell = document.createElement('td');
+    if (booking.shootTypeName) {
+      const packageName = document.createElement('strong');
+      packageName.textContent = booking.shootTypeName;
+      const studioName = document.createElement('small');
+      studioName.textContent = booking.studioName;
+      studioName.style.display = 'block';
+      packageCell.append(packageName, studioName);
+    } else {
+      packageCell.textContent = booking.studioName;
+    }
+    row.appendChild(packageCell);
     const when = document.createElement('td');
     const date = document.createElement('strong');
     date.textContent = displayDate(booking.date);
@@ -524,6 +535,28 @@
     if (current) select.value = current;
   }
 
+  function populateShootTypes() {
+    const select = $('booking-shoot-type');
+    const current = select.value;
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Pilih paket pemotretan';
+    select.appendChild(placeholder);
+    (state.config.shootCategories || []).forEach((category) => {
+      const group = document.createElement('optgroup');
+      group.label = category.name;
+      (state.config.shootTypes || []).filter((type) => type.category === category.id).forEach((type) => {
+        const option = document.createElement('option');
+        option.value = type.id;
+        option.textContent = type.name + ' · ' + rupiah(type.price);
+        group.appendChild(option);
+      });
+      select.appendChild(group);
+    });
+    if (current) select.value = current;
+  }
+
   async function updateTimeOptions() {
     const serial = ++state.slotRequest;
     const select = $('booking-time');
@@ -603,6 +636,9 @@
     $('dialog-save').textContent = 'Simpan booking';
     $('booking-user-wrap').hidden = false;
     $('booking-status').closest('label').hidden = true;
+    populateShootTypes();
+    $('booking-shoot-type').value = '';
+    $('booking-shoot-type').required = true;
     $('booking-date').min = state.config.today;
     $('booking-date').max = state.config.maxDate;
     $('booking-date').value = state.config.today;
@@ -632,6 +668,9 @@
     $('booking-date').min = state.config.today;
     $('booking-date').max = state.config.maxDate;
     populateStudios();
+    populateShootTypes();
+    $('booking-shoot-type').value = booking.shootTypeId || '';
+    $('booking-shoot-type').required = false;
     $('booking-studio').value = String(booking.studio);
     $('booking-date').value = booking.date;
     $('booking-time').value = booking.startTime;
@@ -659,6 +698,7 @@
       date: $('booking-date').value,
       startTime: $('booking-time').value,
     };
+    if ($('booking-shoot-type').value) body.shootTypeId = $('booking-shoot-type').value;
     const editing = state.editingBooking;
     if (editing) body.status = $('booking-status').value;
     else body.userId = $('booking-user').value;

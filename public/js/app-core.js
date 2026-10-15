@@ -8,6 +8,7 @@
   App.$ = (id) => document.getElementById(id);
   App.bk = {
     user: null, cfg: null, started: false, studio: null, slots: [], startTime: null,
+    shootCategory: null, shootTypeId: null,
     busy: false, epoch: 0, seq: 0, changeBooking: null, changeSeq: 0,
   };
   App.tokenStore = {

@@ -3,7 +3,8 @@
   const App = window.StudioApp;
   const { $, bk, setMsg, api, rupiah, tanggalIndo, tokenStore } = App;
       function updateBookButton() {
-        const ok = bk.user && bk.user.profileComplete && bk.studio !== null && bk.startTime !== null && !bk.busy;
+        const ok = bk.user && bk.user.profileComplete && bk.shootTypeId !== null &&
+          bk.studio !== null && bk.startTime !== null && !bk.busy;
         $('btn-book').disabled = !ok;
       }
 
@@ -31,10 +32,16 @@
         bk.user = null;
         bk.cfg = null;
         bk.started = false;
+        bk.shootCategory = null;
+        bk.shootTypeId = null;
         bk.studio = null;
         bk.slots = [];
         bk.startTime = null;
         bk.busy = false;
+        $('shoot-category-list').textContent = '';
+        $('shoot-type-list').textContent = '';
+        $('shoot-type-list').hidden = true;
+        setMsg($('shoot-type-msg'), 'Pilih kategori pemotretan terlebih dahulu.');
         $('studio-list').textContent = '';
         $('slots').textContent = '';
         $('my-bookings').textContent = '';
@@ -60,12 +67,93 @@
           date.min = cfg.today;
           date.max = cfg.maxDate;
           date.value = cfg.today;
+          renderShootCategories();
+          renderShootTypes();
           renderStudios();
           renderSlots();
           App.bookings.loadMyBookings();
         } catch (err) {
           if (epoch === bk.epoch) bookingError(err, $('booking-msg'));
         }
+      }
+
+      function renderShootCategories() {
+        const box = $('shoot-category-list');
+        box.replaceChildren();
+        (bk.cfg.shootCategories || []).forEach((category) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'chip';
+          button.textContent = category.name;
+          button.setAttribute('aria-pressed', String(category.id === bk.shootCategory));
+          button.addEventListener('click', () => {
+            if (bk.shootCategory === category.id) return;
+            bk.shootCategory = category.id;
+            bk.shootTypeId = null;
+            bk.studio = null;
+            bk.startTime = null;
+            bk.slots = [];
+            renderShootCategories();
+            renderShootTypes();
+            renderStudios();
+            renderSlots();
+            setMsg($('booking-msg'), '');
+          });
+          box.appendChild(button);
+        });
+      }
+
+      function renderShootTypes() {
+        const box = $('shoot-type-list');
+        box.replaceChildren();
+        const types = (bk.cfg.shootTypes || []).filter((type) => type.category === bk.shootCategory);
+        box.hidden = !bk.shootCategory;
+        if (!bk.shootCategory) {
+          setMsg($('shoot-type-msg'), 'Pilih kategori pemotretan terlebih dahulu.');
+          return;
+        }
+        if (!types.length) {
+          setMsg($('shoot-type-msg'), 'Belum ada paket untuk kategori ini.');
+          return;
+        }
+        setMsg($('shoot-type-msg'), 'Pilih salah satu paket.');
+        types.forEach((type) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'shoot-type';
+          button.setAttribute('aria-pressed', String(type.id === bk.shootTypeId));
+
+          const heading = document.createElement('span');
+          heading.className = 'shoot-type-heading';
+          const name = document.createElement('strong');
+          name.textContent = type.name;
+          const price = document.createElement('small');
+          price.textContent = rupiah(type.price);
+          heading.append(name, price);
+
+          const people = document.createElement('span');
+          people.className = 'shoot-type-people small';
+          people.textContent = type.people;
+          const details = document.createElement('span');
+          details.className = 'shoot-type-details';
+          (type.details || []).forEach((detail) => {
+            const item = document.createElement('span');
+            item.textContent = detail;
+            details.appendChild(item);
+          });
+          button.append(heading, people, details);
+          button.addEventListener('click', () => {
+            bk.shootTypeId = type.id;
+            bk.startTime = null;
+            bk.slots = [];
+            renderShootTypes();
+            renderStudios();
+            if (bk.studio !== null) loadSlots();
+            else renderSlots();
+            setMsg($('booking-msg'), '');
+          });
+          box.appendChild(button);
+        });
       }
 
       function markStudio() {
@@ -85,7 +173,10 @@
           const name = document.createElement('strong');
           name.textContent = s.name;
           const price = document.createElement('small');
-          price.textContent = rupiah(s.price) + ' / sesi';
+          price.textContent = !bk.shootTypeId
+            ? 'Pilih paket terlebih dahulu'
+            : bk.studio === s.id ? 'Studio dipilih' : 'Pilih studio';
+          btn.disabled = !bk.shootTypeId;
           btn.append(name, price);
           btn.addEventListener('click', () => {
             bk.studio = s.id;
@@ -105,17 +196,19 @@
         });
 
         let hint = '';
-        if (bk.studio === null) hint = 'Pilih studio dulu untuk melihat jam yang tersedia.';
+        if (bk.shootTypeId === null) hint = 'Pilih jenis pemotretan terlebih dahulu.';
+        else if (bk.studio === null) hint = 'Pilih studio untuk melihat jam yang tersedia.';
         else if (!$('tanggal').value) hint = 'Pilih tanggal.';
         else if (bk.slots.length && !bk.slots.some((s) => s.available)) hint = 'Semua jam di tanggal ini sudah penuh atau lewat.';
         else if (bk.slots.length && bk.startTime === null) hint = 'Pilih jam mulai.';
         setMsg($('slots-msg'), hint);
 
         const studio = bk.cfg && bk.cfg.studios.find((s) => s.id === bk.studio);
+        const shootType = bk.cfg && bk.cfg.shootTypes.find((type) => type.id === bk.shootTypeId);
         const slot = bk.slots.find((s) => s.start === bk.startTime);
-        if (studio && slot) {
-          $('sum-title').textContent = studio.name + ' · ' + slot.start + '–' + slot.end + ' ' + bk.cfg.timezone;
-          $('sum-detail').textContent = tanggalIndo($('tanggal').value) + ' · ' + rupiah(studio.price);
+        if (shootType && studio && slot) {
+          $('sum-title').textContent = shootType.name + ' · ' + studio.name + ' · ' + slot.start + '–' + slot.end + ' ' + bk.cfg.timezone;
+          $('sum-detail').textContent = tanggalIndo($('tanggal').value) + ' · ' + rupiah(shootType.price);
           $('summary').hidden = false;
         } else {
           $('summary').hidden = true;
@@ -171,7 +264,7 @@
       async function loadSlots({ keep = false, silent = false } = {}) {
         const date = $('tanggal').value;
         if (!keep) bk.startTime = null; // saat keep, pilihan dibiarkan selama permintaan berjalan
-        if (bk.studio === null || !date) {
+        if (bk.shootTypeId === null || bk.studio === null || !date) {
           bk.slots = [];
           bk.startTime = null;
           renderSlots();
@@ -221,7 +314,12 @@
   $('btn-book').addEventListener('click', async () => {
     if ($('btn-book').disabled) return;
     const epoch = bk.epoch;
-    const body = { studio: bk.studio, date: $('tanggal').value, startTime: bk.startTime };
+    const body = {
+      shootTypeId: bk.shootTypeId,
+      studio: bk.studio,
+      date: $('tanggal').value,
+      startTime: bk.startTime,
+    };
     bk.busy = true;
     updateBookButton();
     $('btn-book').textContent = 'Memesan...';

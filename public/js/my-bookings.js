@@ -30,7 +30,7 @@
           const range = document.createElement('span');
           range.className = 'nw'; // rentang jam tidak boleh terpotong di tengah
           range.textContent = b.startTime + '–' + b.endTime;
-          title.append(b.studioName + ' · ', range);
+          title.append((b.shootTypeName ? b.shootTypeName + ' · ' : '') + b.studioName + ' · ', range);
           const when = document.createElement('span');
           when.className = 'muted small';
           when.textContent = tanggalIndo(b.date) + ' · ' + rupiah(b.amount);

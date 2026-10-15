@@ -88,13 +88,13 @@ curl -X PUT http://localhost:3000/api/profile \
 
 ## Booking studio
 
-Setelah login dan data diri lengkap, buka tab **Booking**: pilih studio, tanggal, dan jam, lalu klik **Pesan**. Booking tersimpan di collection `bookings` atas nama akun yang login. Bagian **Booking saya** menampilkan riwayat dan tombol **Batalkan**; jika pembayaran Midtrans diaktifkan, booking menunggu pembayaran menampilkan tombol **Bayar**.
+Setelah login dan data diri lengkap, buka tab **Booking**: pilih kategori dan paket pemotretan, pilih studio, tanggal, dan jam, lalu klik **Pesan**. Booking tersimpan di collection `bookings` atas nama akun yang login. Bagian **Booking saya** menampilkan riwayat dan tombol **Batalkan**; jika pembayaran Midtrans diaktifkan, booking menunggu pembayaran menampilkan tombol **Bayar**.
 
 | Method | Path | Login? | Fungsi |
 |---|---|---|---|
 | GET | `/api/studios` | tidak | Daftar studio dan harga, jam sesi, zona waktu, batas tanggal |
 | GET | `/api/studios/:id/availability?date=YYYY-MM-DD` | ya | Status tiap jam: `available`, `reason` (`booked` / `past`), `mine` |
-| POST | `/api/bookings` | ya | Buat booking. Body `{ "studio": 2, "date": "2026-10-20", "startTime": "10:00" }` |
+| POST | `/api/bookings` | ya | Buat booking. Body `{ "shootTypeId": "family_premium", "studio": 2, "date": "2026-10-20", "startTime": "10:00" }` |
 | POST | `/api/bookings/:id/payment` | ya | Buat atau gunakan kembali sesi pembayaran Snap untuk booking sendiri yang menunggu pembayaran |
 | GET | `/api/bookings` | ya | Riwayat booking milik akun yang login |
 | POST | `/api/bookings/:id/cancel` | ya | Batalkan booking milik sendiri |
@@ -126,7 +126,7 @@ Aturan (dicek di server):
   Skrip ini mengirim 20 permintaan sekaligus ke jadwal yang sama dan memastikan tepat satu yang berhasil. Ia memakai database terpisah `booking_concurrency_test` (boleh diganti lewat `TEST_MONGODB_URI`, nama database wajib berakhiran `_test`), jadi data aplikasimu tidak tersentuh. Kalau muncul `GAGAL`, jangan buka booking untuk umum.
 - Kalau di-hosting dengan lebih dari satu proses atau server, tidak ada yang perlu diubah: kuncinya ada di MongoDB, bukan di memori server.
 
-Pengaturan studio ada di **`config/booking.js`**: nama dan harga studio, jam buka dan tutup, lama sesi, batas hari. Harga di file itu hanya **contoh** (Rp 100.000), ganti dengan harga asli, lalu restart server.
+Pengaturan studio dan paket pemotretan ada di **`config/booking.js`**: daftar studio, harga dan detail paket (`SHOOT_TYPES`), jam buka dan tutup, lama sesi, serta batas hari. Ubah daftar paket di sana, lalu restart server.
 
 ### Pembayaran Midtrans Snap
 
@@ -183,7 +183,7 @@ google-login-api/
 │   ├── bookings.js                    # endpoint booking pelanggan
 │   └── admin.js                       # endpoint dashboard admin
 ├── models/                            # skema MongoDB User, Booking, dan perubahan jadwal
-├── config/booking.js                  # studio, harga, jam buka, dan batas booking
+├── config/booking.js                  # studio, paket pemotretan, harga, dan aturan booking
 ├── public/
 │   ├── index.html                     # markup halaman pelanggan
 │   ├── css/app.css                    # gaya halaman pelanggan

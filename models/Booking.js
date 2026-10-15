@@ -7,6 +7,8 @@ const bookingSchema = new mongoose.Schema(
 
     // Jadwal. Tanggal dan jam disimpan sebagai teks menurut zona waktu studio (WIB).
     studio: { type: Number, required: true },
+    shootTypeId: { type: String, default: null },
+    shootTypeName: { type: String, default: null },
     date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ }, // 2026-10-20
     startTime: { type: String, required: true, match: /^\d{2}:\d{2}$/ }, // 10:00
     endTime: { type: String, required: true },
