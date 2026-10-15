@@ -5,6 +5,7 @@ const Booking = require('../models/Booking');
 const ScheduleChangeRequest = require('../models/ScheduleChangeRequest');
 const User = require('../models/User');
 const B = require('../lib/booking');
+const customerEmail = require('../lib/email');
 
 const router = express.Router();
 const PAGE_SIZE_MAX = 100;
@@ -108,6 +109,26 @@ function serializeChangeRequest(request) {
     requestedAt: request.createdAt || null,
     processedAt: request.processedAt || null,
   };
+}
+
+async function sendScheduleChangeEmail(request, status) {
+  if (!customerEmail.isConfigured()) return;
+  const user = request.user || {};
+  const profile = user.profile || {};
+  try {
+    await customerEmail.sendScheduleChangeNotification({
+      to: user.email,
+      customerName: profile.nama || user.googleName || 'Pelanggan',
+      status,
+      current: serializeSchedule(request.current),
+      requested: serializeSchedule(request.requested),
+      applied: serializeSchedule(request.applied),
+      adminNote: request.adminNote || '',
+    });
+    console.info(`[email] Notifikasi pergantian jadwal (${status}) berhasil dikirim.`);
+  } catch (err) {
+    console.error('Gagal mengirim notifikasi pergantian jadwal:', err.message);
+  }
 }
 
 function validId(id) {
@@ -390,6 +411,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
       .populate('user', 'email googleName picture profile createdAt lastLoginAt')
       .populate('booking', 'studio date startTime endTime amount status active paidAt');
     if (!rejected) return res.status(409).json({ error: 'Permintaan sudah berubah. Muat ulang antrean.' });
+    await sendScheduleChangeEmail(rejected, 'rejected');
     return res.json({ request: serializeChangeRequest(rejected) });
   }
 
@@ -501,6 +523,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
     .populate('user', 'email googleName picture profile createdAt lastLoginAt')
     .populate('booking', 'studio date startTime endTime amount status active paidAt');
   if (!approved) return res.status(409).json({ error: 'Booking berubah, tetapi status permintaan belum tersimpan. Muat ulang data.' });
+  await sendScheduleChangeEmail(approved, 'approved');
   res.json({ request: serializeChangeRequest(approved) });
 });
 
@@ -626,6 +649,27 @@ router.put('/bookings/:id', async (req, res) => {
         },
       }
     );
+    const scheduleChanged =
+      booking.studio !== updated.studio ||
+      booking.date !== updated.date ||
+      booking.startTime !== updated.startTime;
+    if (scheduleChanged) {
+      await sendScheduleChangeEmail({
+        user: updated.user,
+        current: {
+          studio: booking.studio,
+          date: booking.date,
+          startTime: booking.startTime,
+          endTime: booking.endTime,
+        },
+        applied: {
+          studio: updated.studio,
+          date: updated.date,
+          startTime: updated.startTime,
+          endTime: updated.endTime,
+        },
+      }, 'admin_updated');
+    }
     res.json({ booking: serializeBooking(updated) });
   } catch (err) {
     if (B.isSlotConflict(err)) {

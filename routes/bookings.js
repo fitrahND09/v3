@@ -60,6 +60,16 @@ async function sendPaymentConfirmationEmail(bookingId) {
   }
 }
 
+async function sendScheduleChangeEmail(details) {
+  if (!customerEmail.isConfigured()) return;
+  try {
+    await customerEmail.sendScheduleChangeNotification(details);
+    console.info(`[email] Notifikasi pergantian jadwal (${details.status}) berhasil dikirim.`);
+  } catch (err) {
+    console.error('Gagal mengirim notifikasi pergantian jadwal:', err.message);
+  }
+}
+
 // Bentuk booking yang dikirim ke klien.
 function serializeBooking(b, now = new Date(), changeRequest = null) {
   const studio = B.getStudio(b.studio);
@@ -885,6 +895,19 @@ module.exports = function bookingRoutes({ requireAuth }) {
           endTime: slot.end,
         },
         userNote,
+      });
+      await sendScheduleChangeEmail({
+        to: req.user.email,
+        customerName: (req.user.profile && req.user.profile.nama) || req.user.googleName || 'Pelanggan',
+        status: 'requested',
+        current: {
+          studio: booking.studio,
+          studioName: currentStudio ? currentStudio.name : 'Studio ' + booking.studio,
+          date: booking.date,
+          startTime: booking.startTime,
+          endTime: booking.endTime,
+        },
+        requested: serializeSchedule(changeRequest.requested),
       });
       res.status(201).json({
         message: 'Permintaan perubahan jadwal sudah dikirim ke admin.',
