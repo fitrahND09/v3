@@ -145,6 +145,18 @@ Jika respons pembuatan Snap terputus setelah Midtrans menerima transaksi, retry 
 
 `HOLD_MINUTES` mengatur lama jadwal ditahan (bawaan 15 menit). Masa berlaku transaksi Snap dibatasi agar tidak melewati waktu tahan booking. Booking berbayar tetap tidak bisa dibatalkan dari halaman pengguna; proses pembatalan/refund perlu dilakukan admin di Midtrans terlebih dahulu.
 
+### Email konfirmasi pembayaran
+
+Setelah Midtrans memverifikasi pembayaran sebagai berhasil, aplikasi mengirim email konfirmasi ke alamat Gmail yang dipakai pelanggan untuk login. Untuk memakai Gmail sebagai pengirim, aktifkan Verifikasi 2 Langkah dan buat **App Password** di akun Google, lalu isi `.env`:
+
+```env
+GMAIL_USER=alamat-pengirim@gmail.com
+GMAIL_APP_PASSWORD=app-password-16-digit
+EMAIL_FROM_NAME=Booking Studio
+```
+
+Gunakan App Password, bukan password utama akun Google, dan jangan kirim atau commit nilai rahasia ini. Email tidak dikirim sebelum kedua variabel Gmail diisi. Setelah mengubah `.env`, restart server. [Panduan resmi Google tentang App Password](https://support.google.com/accounts/answer/185833?hl=id).
+
 ## Dipakai dari React atau React Native
 
 Endpoint-nya sama. Kirim ID token Google ke `POST /api/auth/google`, simpan `token` dari balasannya, lalu sertakan di header `Authorization: Bearer`.

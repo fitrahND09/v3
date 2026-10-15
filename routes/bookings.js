@@ -5,6 +5,59 @@ const ScheduleChangeRequest = require('../models/ScheduleChangeRequest');
 const cfg = require('../config/booking');
 const B = require('../lib/booking');
 const midtrans = require('../lib/midtrans');
+const customerEmail = require('../lib/email');
+
+async function sendPaymentConfirmationEmail(bookingId) {
+  if (!customerEmail.isConfigured()) return;
+
+  const now = new Date();
+  const staleClaim = new Date(now.getTime() - 10 * 60 * 1000);
+  try {
+    const booking = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        paidAt: { $ne: null },
+        paymentConfirmationEmailSentAt: null,
+        $or: [
+          { paymentConfirmationEmailClaimedAt: null },
+          { paymentConfirmationEmailClaimedAt: { $lt: staleClaim } },
+        ],
+      },
+      { $set: { paymentConfirmationEmailClaimedAt: now } },
+      { new: true }
+    ).populate('user', 'email googleName profile');
+    if (!booking) return;
+
+    try {
+      const user = booking.user || {};
+      const profile = user.profile || {};
+      await customerEmail.sendPaymentConfirmation({
+        to: user.email,
+        customerName: profile.nama || user.googleName || 'Pelanggan',
+        studioName: (B.getStudio(booking.studio) || {}).name || 'Studio ' + booking.studio,
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        amount: booking.amount,
+        orderId: booking.orderId,
+        paidAt: booking.paidAt,
+      });
+      await Booking.updateOne(
+        { _id: booking._id, paymentConfirmationEmailClaimedAt: now },
+        { $set: { paymentConfirmationEmailSentAt: new Date() }, $unset: { paymentConfirmationEmailClaimedAt: '' } }
+      );
+      console.info('[email] Email konfirmasi pembayaran berhasil dikirim.');
+    } catch (err) {
+      await Booking.updateOne(
+        { _id: booking._id, paymentConfirmationEmailClaimedAt: now },
+        { $unset: { paymentConfirmationEmailClaimedAt: '' } }
+      ).catch(() => {});
+      console.error('Gagal mengirim email konfirmasi pembayaran:', err.message);
+    }
+  } catch (err) {
+    console.error('Gagal menyiapkan email konfirmasi pembayaran:', err.message);
+  }
+}
 
 // Bentuk booking yang dikirim ke klien.
 function serializeBooking(b, now = new Date(), changeRequest = null) {
@@ -551,11 +604,13 @@ module.exports = function bookingRoutes({ requireAuth }) {
         { new: true }
       );
       if (confirmed) {
+        await sendPaymentConfirmationEmail(confirmed._id);
         return res.json({ confirmed: true, booking: serializeBooking(confirmed, now) });
       }
 
       const latest = await Booking.findById(booking._id);
       if (latest && latest.paidAt) {
+        await sendPaymentConfirmationEmail(latest._id);
         return res.json({ confirmed: true, booking: serializeBooking(latest, now) });
       }
 
@@ -583,6 +638,11 @@ module.exports = function bookingRoutes({ requireAuth }) {
     try {
       await expireStaleHolds();
       const rows = await Booking.find({ user: req.user._id }).sort({ startAt: -1 }).limit(100);
+      if (customerEmail.isConfigured()) {
+        rows.filter((booking) => booking.paidAt).forEach((booking) => {
+          void sendPaymentConfirmationEmail(booking._id);
+        });
+      }
       const requests = rows.length
         ? await ScheduleChangeRequest.find({
             booking: { $in: rows.map((booking) => booking._id) },
@@ -671,7 +731,10 @@ module.exports = function bookingRoutes({ requireAuth }) {
         );
         if (!confirmed) {
           const latest = await Booking.findById(booking._id);
-          if (latest && latest.paidAt) return res.status(200).json({ ok: true });
+          if (latest && latest.paidAt) {
+            await sendPaymentConfirmationEmail(latest._id);
+            return res.status(200).json({ ok: true });
+          }
 
           if (latest && latest.active && latest.status === B.STATUS.PENDING && latest.expiresAt && latest.expiresAt <= now) {
             await Booking.updateOne(
@@ -694,6 +757,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
           }
           console.error('Pembayaran masuk setelah booking dilepas; perlu ditindaklanjuti:', orderId);
         }
+        if (confirmed) await sendPaymentConfirmationEmail(confirmed._id);
         return res.status(200).json({ ok: true });
       }
 

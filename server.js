@@ -7,6 +7,7 @@ const Booking = require('./models/Booking');
 const ScheduleChangeRequest = require('./models/ScheduleChangeRequest');
 const bookingConfig = require('./config/booking');
 const midtrans = require('./lib/midtrans');
+const customerEmail = require('./lib/email');
 
 const PORT = Number(process.env.PORT) || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/google_login_demo';
@@ -34,6 +35,9 @@ async function start() {
   }
   if (bookingConfig.PAYMENT_REQUIRED && !midtrans.isConfigured()) {
     console.warn('[peringatan] PAYMENT_REQUIRED=true, tetapi MIDTRANS_SERVER_KEY atau MIDTRANS_CLIENT_KEY belum diisi. Booking baru akan ditolak sampai Midtrans dikonfigurasi.');
+  }
+  if (!customerEmail.isConfigured()) {
+    console.warn('[info] Email konfirmasi pembayaran nonaktif. Isi GMAIL_USER dan GMAIL_APP_PASSWORD di .env untuk mengaktifkannya.');
   }
 
   const server = app.listen(PORT, () => {
