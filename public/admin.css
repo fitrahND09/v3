@@ -89,6 +89,7 @@ td { color: #4e5d55; }
 td strong { display: block; color: var(--ink); font-size: 12px; font-weight: 700; }
 td small { display: block; margin-top: 3px; color: #8a958e; font-size: 10px; }
 .payment-issue { color: #946126 !important; font-weight: 700; }
+.deposit-registered { color: #946126 !important; font-weight: 700; }
 .table-empty { padding: 35px 16px; color: #89958e; text-align: center; }
 .badge { display: inline-flex; align-items: center; padding: 5px 8px; border-radius: 20px; color: #28634e; background: #e9f3ed; font-size: 10px; font-weight: 700; white-space: nowrap; }
 .badge.warn { color: #946126; background: #fbf1dd; }

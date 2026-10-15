@@ -102,6 +102,7 @@
   function statusLabel(status) {
     const labels = {
       confirmed: ['Terkonfirmasi', ''],
+      deposit: ['Deposit', 'warn'],
       pending_payment: ['Menunggu bayar', 'warn'],
       cancelled: ['Dibatalkan', 'off'],
       expired: ['Kedaluwarsa', 'off'],
@@ -162,7 +163,14 @@
     time.textContent = booking.startTime + '–' + booking.endTime + ' WIB';
     when.append(date, time);
     row.appendChild(when);
-    const statusCell = makeStatusCell(booking.status);
+    const isUnpaidDeposit = booking.paymentType === 'dp' && booking.paidAt && booking.remainingAmount > 0;
+    const statusCell = makeStatusCell(isUnpaidDeposit ? 'deposit' : booking.status);
+    if (isUnpaidDeposit) {
+      const registered = document.createElement('small');
+      registered.className = 'deposit-registered';
+      registered.textContent = 'Sudah terdaftar';
+      statusCell.appendChild(registered);
+    }
     if (booking.paymentIssue) {
       const warning = document.createElement('small');
       warning.className = 'payment-issue';
@@ -170,6 +178,7 @@
         amount_mismatch: 'Nominal pembayaran perlu diperiksa',
         paid_after_booking_expired: 'Pembayaran terlambat: tindak lanjuti/refund',
         paid_after_booking_released: 'Pembayaran masuk setelah jadwal dilepas: periksa',
+        balance_paid_after_booking_changed: 'Pelunasan diterima, booking berubah: periksa',
         payment_reversed: 'Pembayaran dibalik: periksa booking',
       })[booking.paymentIssue] || 'Pembayaran perlu ditindaklanjuti';
       statusCell.appendChild(warning);
@@ -180,7 +189,7 @@
       const paymentInfo = document.createElement('small');
       paymentInfo.textContent = booking.paidAt
         ? (booking.remainingAmount > 0
-          ? 'DP dibayar ' + rupiah(booking.paidAmount) + ' · Sisa ' + rupiah(booking.remainingAmount)
+          ? 'Sudah dibayar ' + rupiah(booking.paidAmount) + ' · SISA TAGIHAN ' + rupiah(booking.remainingAmount)
           : 'Lunas ' + rupiah(booking.paidAmount || booking.amount))
         : (booking.paymentType === 'dp' ? 'DP 50%' : 'Bayar lunas') + ' · ' + rupiah(booking.paymentAmount);
       amountCell.appendChild(paymentInfo);

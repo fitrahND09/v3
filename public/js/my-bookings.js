@@ -102,6 +102,15 @@
             side.appendChild(payButton);
           }
 
+          if (b.canPayBalance) {
+            const balanceButton = document.createElement('button');
+            balanceButton.type = 'button';
+            balanceButton.className = 'btn-small change';
+            balanceButton.textContent = 'Bayar sisa ' + rupiah(b.remainingAmount);
+            balanceButton.addEventListener('click', () => App.payments.startPayment(b, balanceButton, 'balance'));
+            side.appendChild(balanceButton);
+          }
+
           if (b.canRequestChange) {
             const changeButton = document.createElement('button');
             changeButton.type = 'button';
@@ -133,6 +142,10 @@
           bookings.forEach((booking) => {
             if (booking.status === 'pending_payment' && booking.paymentStatus) {
               App.payments.watchPaymentStatus(booking, epoch, false);
+            }
+            if (booking.canPayBalance && booking.balancePaymentStatus &&
+                !['cancel', 'deny', 'expire', 'failure', 'not_found'].includes(booking.balancePaymentStatus)) {
+              App.payments.watchPaymentStatus({ ...booking, expiresAt: booking.balancePaymentExpiresAt }, epoch, true, 'balance');
             }
           });
         } catch (err) {

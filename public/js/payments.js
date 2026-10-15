@@ -68,31 +68,35 @@
         message.append(link, document.createTextNode('.'));
       }
 
-      function watchPaymentStatus(booking, epoch, keepPolling = true) {
+      function watchPaymentStatus(booking, epoch, keepPolling = true, paymentType = 'initial') {
         if (!booking || !booking.id) return;
-        const existing = paymentStatusWatchers.get(booking.id);
+        const watcherKey = booking.id + ':' + paymentType;
+        const existing = paymentStatusWatchers.get(watcherKey);
         if (existing) {
           if (keepPolling) existing.keepPolling = true;
           return;
         }
         const expiresAt = booking.expiresAt ? new Date(booking.expiresAt).getTime() : Date.now() + 15 * 60 * 1000;
         const watcher = { timer: null, keepPolling };
-        paymentStatusWatchers.set(booking.id, watcher);
+        paymentStatusWatchers.set(watcherKey, watcher);
 
         const stop = () => {
           if (watcher.timer) window.clearTimeout(watcher.timer);
-          paymentStatusWatchers.delete(booking.id);
+          paymentStatusWatchers.delete(watcherKey);
         };
         const check = async () => {
           if (epoch !== bk.epoch) return stop();
           try {
             const result = await api('/api/bookings/' + booking.id + '/payment/confirm', {
               method: 'POST', auth: true, quiet: true, timeoutMs: 10000,
+              body: { paymentType },
             });
             if (epoch !== bk.epoch) return stop();
             if (result.confirmed) {
               stop();
-              setMsg($('mybookings-msg'), 'Pembayaran terkonfirmasi. Booking sekarang terpesan.', 'ok');
+              setMsg($('mybookings-msg'), paymentType === 'balance'
+                ? 'Pelunasan berhasil. Booking sekarang lunas.'
+                : 'Pembayaran terkonfirmasi. Booking sekarang terpesan.', 'ok');
               await App.bookings.loadMyBookings({ silent: true });
               return;
             }
@@ -125,17 +129,26 @@
         check();
       }
 
-      async function startPayment(booking, button) {
+      async function startPayment(booking, button, paymentType = 'initial') {
         const epoch = bk.epoch;
         button.disabled = true;
         button.textContent = 'Membuat sesi pembayaran...';
         setMsg($('mybookings-msg'), '');
         try {
-          const payment = await api('/api/bookings/' + booking.id + '/payment', {
+          const payment = await api('/api/bookings/' + booking.id +
+            (paymentType === 'balance' ? '/balance-payment' : '/payment'), {
             method: 'POST', auth: true, timeoutMs: 20000,
-            body: { paymentType: booking.paymentType || 'full' },
+            ...(paymentType === 'balance' ? {} : { body: { paymentType: booking.paymentType || 'full' } }),
           });
           if (epoch !== bk.epoch) return;
+          if (payment.confirmed) {
+            setMsg($('mybookings-msg'), 'Pelunasan berhasil. Booking sekarang lunas.', 'ok');
+            await App.bookings.loadMyBookings({ silent: true });
+            return;
+          }
+          const paymentBooking = paymentType === 'balance'
+            ? { ...booking, expiresAt: payment.expiresAt || null }
+            : booking;
           if (validSnapRedirectUrl(payment.redirectUrl)) {
             button.textContent = 'Mengarahkan ke halaman pembayaran...';
             window.location.assign(payment.redirectUrl);
@@ -151,12 +164,12 @@
             onSuccess: () => {
               if (epoch !== bk.epoch) return;
               setMsg($('mybookings-msg'), 'Memastikan pembayaran ke Midtrans...', '');
-              watchPaymentStatus(booking, epoch);
+              watchPaymentStatus(paymentBooking, epoch, true, paymentType);
             },
             onPending: () => {
               if (epoch !== bk.epoch) return;
               setMsg($('mybookings-msg'), 'Pembayaran masih menunggu. Selesaikan instruksi pembayaran dari Midtrans.', '');
-              watchPaymentStatus(booking, epoch);
+              watchPaymentStatus(paymentBooking, epoch, true, paymentType);
             },
             onError: () => {
               if (epoch !== bk.epoch) return;
@@ -165,7 +178,7 @@
             },
             onClose: () => {
               if (epoch === bk.epoch) {
-                watchPaymentStatus(booking, epoch);
+                watchPaymentStatus(paymentBooking, epoch, true, paymentType);
                 App.bookings.loadMyBookings({ silent: true });
               }
             },
@@ -179,8 +192,10 @@
         } finally {
           if (epoch === bk.epoch) {
             button.disabled = false;
-            button.textContent = (booking.paymentType === 'dp' ? 'Bayar DP ' : 'Bayar lunas ') +
-              rupiah(booking.paymentAmount || booking.amount);
+            button.textContent = paymentType === 'balance'
+              ? 'Bayar sisa ' + rupiah(booking.remainingAmount)
+              : (booking.paymentType === 'dp' ? 'Bayar DP ' : 'Bayar lunas ') +
+                rupiah(booking.paymentAmount || booking.amount);
           }
         }
       }

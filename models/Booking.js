@@ -26,17 +26,29 @@ const bookingSchema = new mongoose.Schema(
     paymentAmount: { type: Number, default: null }, // nominal pembayaran awal yang dipilih
     paidAmount: { type: Number, default: 0 }, // nominal yang benar-benar sudah dibayar
     orderId: { type: String, required: true, unique: true }, // dipakai sebagai order_id Midtrans
+    balanceOrderId: { type: String, default: null },
+    balanceAmount: { type: Number, default: null },
     expiresAt: { type: Date }, // batas bayar untuk status pending_payment
     paidAt: { type: Date },
+    balancePaidAt: { type: Date, default: null },
+    balancePaidAmount: { type: Number, default: 0 },
+    balancePaymentExpiresAt: { type: Date, default: null },
     cancelledAt: { type: Date },
     snapToken: { type: String, default: null, select: false },
     snapRedirectUrl: { type: String, default: null, select: false },
     paymentRequestAt: { type: Date, default: null, select: false },
     midtransTransactionId: { type: String, default: null },
     paymentStatus: { type: String, default: null },
+    balanceSnapToken: { type: String, default: null, select: false },
+    balanceSnapRedirectUrl: { type: String, default: null, select: false },
+    balancePaymentRequestAt: { type: Date, default: null, select: false },
+    balanceMidtransTransactionId: { type: String, default: null },
+    balancePaymentStatus: { type: String, default: null },
     paymentIssue: { type: String, default: null },
     paymentConfirmationEmailSentAt: { type: Date, default: null, select: false },
     paymentConfirmationEmailClaimedAt: { type: Date, default: null, select: false },
+    balanceConfirmationEmailSentAt: { type: Date, default: null, select: false },
+    balanceConfirmationEmailClaimedAt: { type: Date, default: null, select: false },
   },
   { timestamps: true }
 );
@@ -50,5 +62,6 @@ bookingSchema.index(
 );
 bookingSchema.index({ user: 1, startAt: -1 });
 bookingSchema.index({ status: 1, expiresAt: 1 });
+bookingSchema.index({ balanceOrderId: 1 }, { unique: true, partialFilterExpression: { balanceOrderId: { $type: 'string' } } });
 
 module.exports = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);

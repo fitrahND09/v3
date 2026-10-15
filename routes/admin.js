@@ -66,6 +66,9 @@ function serializeBooking(booking) {
     paymentAmount,
     paidAmount,
     remainingAmount: Math.max(0, booking.amount - paidAmount),
+    balancePaidAt: booking.balancePaidAt || null,
+    balancePaidAmount: booking.balancePaidAmount || 0,
+    balancePaymentStatus: booking.balancePaymentStatus || null,
     orderId: booking.orderId,
     expiresAt: booking.expiresAt || null,
     paidAt: booking.paidAt || null,
@@ -327,10 +330,31 @@ router.get('/bookings', async (req, res) => {
     filter.date = req.query.date;
   }
   if (typeof req.query.status === 'string' && req.query.status) {
-    if (!Object.values(B.STATUS).includes(req.query.status)) {
+    const paidAmountForFilter = {
+      $cond: [
+        { $gt: [{ $ifNull: ['$paidAmount', 0] }, 0] },
+        '$paidAmount',
+        { $ifNull: ['$paymentAmount', '$amount'] },
+      ],
+    };
+    if (req.query.status === 'deposit') {
+      filter.status = B.STATUS.CONFIRMED;
+      filter.paymentType = 'dp';
+      filter.paidAt = { $ne: null };
+      filter.$expr = { $lt: [paidAmountForFilter, '$amount'] };
+    } else if (!Object.values(B.STATUS).includes(req.query.status)) {
       return res.status(422).json({ error: 'Filter status tidak valid.' });
+    } else {
+      filter.status = req.query.status;
+      if (req.query.status === B.STATUS.CONFIRMED) {
+        filter.$expr = {
+          $or: [
+            { $ne: ['$paymentType', 'dp'] },
+            { $gte: [paidAmountForFilter, '$amount'] },
+          ],
+        };
+      }
     }
-    filter.status = req.query.status;
   }
 
   const [total, rows] = await Promise.all([

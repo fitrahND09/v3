@@ -64,6 +64,63 @@ async function sendPaymentConfirmationEmail(bookingId) {
   }
 }
 
+async function sendBalancePaymentConfirmationEmail(bookingId) {
+  if (!customerEmail.isConfigured()) return;
+
+  const now = new Date();
+  const staleClaim = new Date(now.getTime() - 10 * 60 * 1000);
+  try {
+    const booking = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        balancePaidAt: { $ne: null },
+        balanceConfirmationEmailSentAt: null,
+        $or: [
+          { balanceConfirmationEmailClaimedAt: null },
+          { balanceConfirmationEmailClaimedAt: { $lt: staleClaim } },
+        ],
+      },
+      { $set: { balanceConfirmationEmailClaimedAt: now } },
+      { new: true }
+    ).populate('user', 'email googleName profile');
+    if (!booking) return;
+
+    try {
+      const user = booking.user || {};
+      const profile = user.profile || {};
+      await customerEmail.sendPaymentConfirmation({
+        to: user.email,
+        customerName: profile.nama || user.googleName || 'Pelanggan',
+        shootTypeName: booking.shootTypeName || (B.getShootType(booking.shootTypeId) || {}).name || '-',
+        studioName: (B.getStudio(booking.studio) || {}).name || 'Studio ' + booking.studio,
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        amount: booking.amount,
+        paymentType: 'balance',
+        paymentAmount: booking.balancePaidAmount || booking.balanceAmount,
+        paidAmount: booking.paidAmount || booking.amount,
+        remainingAmount: Math.max(0, booking.amount - (booking.paidAmount || 0)),
+        orderId: booking.balanceOrderId,
+        paidAt: booking.balancePaidAt,
+      });
+      await Booking.updateOne(
+        { _id: booking._id, balanceConfirmationEmailClaimedAt: now },
+        { $set: { balanceConfirmationEmailSentAt: new Date() }, $unset: { balanceConfirmationEmailClaimedAt: '' } }
+      );
+      console.info('[email] Email pelunasan berhasil dikirim.');
+    } catch (err) {
+      await Booking.updateOne(
+        { _id: booking._id, balanceConfirmationEmailClaimedAt: now },
+        { $unset: { balanceConfirmationEmailClaimedAt: '' } }
+      ).catch(() => {});
+      console.error('Gagal mengirim email pelunasan:', err.message);
+    }
+  } catch (err) {
+    console.error('Gagal menyiapkan email pelunasan:', err.message);
+  }
+}
+
 async function sendScheduleChangeEmail(details) {
   if (!customerEmail.isConfigured()) return;
   try {
@@ -116,12 +173,19 @@ function serializeBooking(b, now = new Date(), changeRequest = null) {
     paymentAmount,
     paidAmount,
     remainingAmount: Math.max(0, b.amount - paidAmount),
+    balancePaidAt: b.balancePaidAt || null,
+    balancePaymentStatus: b.balancePaymentStatus || null,
+    balancePaymentExpiresAt: b.balancePaymentExpiresAt || null,
     orderId: b.orderId,
     expiresAt: b.expiresAt || null,
     paidAt: b.paidAt || null,
     paymentStatus: b.paymentStatus || null,
     paymentIssue: b.paymentIssue || null,
     canPay,
+    canPayBalance: Boolean(
+      cfg.PAYMENT_REQUIRED && midtrans.isConfigured() && b.active &&
+      b.status === B.STATUS.CONFIRMED && b.paidAt && b.amount > paidAmount
+    ),
     createdAt: b.createdAt || null,
     upcoming, // belum lewat dan masih memegang jadwal
     canCancel: upcoming && !b.paidAt,
@@ -169,9 +233,26 @@ function sameAmount(value, expected) {
   return Number.isFinite(amount) && amount === expected;
 }
 
+function createMidtransItem(id, name, price) {
+  const normalizedPrice = Number(price);
+  if (!Number.isSafeInteger(normalizedPrice) || normalizedPrice <= 0) {
+    throw new Error('Nominal item pembayaran harus berupa bilangan rupiah bulat yang lebih besar dari nol.');
+  }
+  const safeName = Array.from(String(name || 'Booking studio').trim()).slice(0, 50).join('').trim();
+  const safeId = Array.from(String(id || 'booking-studio')).slice(0, 50).join('');
+  const item = { id: safeId, price: normalizedPrice, quantity: 1, name: safeName || 'Booking studio' };
+  return { item, total: item.price * item.quantity };
+}
+
 function getPaymentAmount(booking, paymentType = booking.paymentType || 'full') {
   if (Number.isFinite(booking.paymentAmount) && booking.paymentAmount > 0) return booking.paymentAmount;
   return paymentType === 'dp' ? Math.round(booking.amount / 2) : booking.amount;
+}
+
+function getPaidAmount(booking) {
+  if (Number.isFinite(booking.paidAmount) && booking.paidAmount > 0) return booking.paidAmount;
+  if (!booking.paidAt) return 0;
+  return booking.paymentType === 'dp' ? getPaymentAmount(booking, 'dp') : booking.amount;
 }
 
 const TERMINAL_MIDTRANS_STATUSES = new Set(['cancel', 'deny', 'expire', 'failure', 'not_found']);
@@ -268,6 +349,100 @@ async function createSnapTransactionWithRecovery(parameters, booking, paymentReq
       previousStatus === 'pending'
         ? 'Transaksi lama masih aktif di Midtrans dan belum dapat dibatalkan. Periksa statusnya di dashboard sebelum mencoba pembayaran lagi.'
         : 'Transaksi lama sudah dipakai di Midtrans dengan status ' + (previousStatus || 'tidak diketahui') + '. Periksa status booking sebelum mencoba lagi.'
+    );
+    error.code = 'MIDTRANS_EXISTING_TRANSACTION';
+    throw error;
+  }
+}
+
+async function createBalanceSnapTransactionWithRecovery(parameters, booking, paymentRequestAt, amount) {
+  try {
+    return await midtrans.createSnapTransaction(parameters);
+  } catch (createError) {
+    if (!isDuplicateMidtransOrderIdError(createError)) throw createError;
+
+    const previousOrderId = booking.balanceOrderId;
+    let previousTransaction;
+    try {
+      previousTransaction = await midtrans.getTransactionStatus(previousOrderId);
+    } catch (statusError) {
+      if (statusError.status !== 404) {
+        throw new Error('Midtrans menolak ID pelunasan lama dan status transaksinya tidak dapat diperiksa.', { cause: statusError });
+      }
+      previousTransaction = { order_id: previousOrderId, transaction_status: 'not_found' };
+    }
+
+    if (
+      (previousTransaction.order_id && String(previousTransaction.order_id) !== String(previousOrderId)) ||
+      (previousTransaction.gross_amount !== undefined && !sameAmount(previousTransaction.gross_amount, amount))
+    ) {
+      throw new Error('Detail transaksi pelunasan lama dari Midtrans tidak cocok. Periksa transaksi di dashboard Midtrans.');
+    }
+
+    let previousStatus = String(previousTransaction.transaction_status || '').toLowerCase();
+    if (previousStatus === 'pending') {
+      try {
+        previousTransaction = await midtrans.cancelTransaction(previousOrderId);
+        previousStatus = String(previousTransaction.transaction_status || '').toLowerCase();
+      } catch (cancelError) {
+        try {
+          previousTransaction = await midtrans.getTransactionStatus(previousOrderId);
+          previousStatus = String(previousTransaction.transaction_status || '').toLowerCase();
+        } catch (statusError) {
+          throw new Error('Transaksi pelunasan lama masih perlu diperiksa sebelum mencoba lagi.', { cause: statusError || cancelError });
+        }
+      }
+    }
+
+    if (TERMINAL_MIDTRANS_STATUSES.has(previousStatus)) {
+      const nextOrderId = B.newOrderId();
+      const rotated = await Booking.findOneAndUpdate(
+        {
+          _id: booking._id,
+          balanceOrderId: previousOrderId,
+          user: booking.user,
+          active: true,
+          status: B.STATUS.CONFIRMED,
+          balancePaymentRequestAt: paymentRequestAt,
+          balancePaidAt: null,
+        },
+        {
+          $set: {
+            balanceOrderId: nextOrderId,
+            balancePaymentStatus: null,
+            balanceMidtransTransactionId: null,
+            balanceSnapToken: null,
+            balanceSnapRedirectUrl: null,
+            balancePaymentExpiresAt: null,
+          },
+        },
+        { new: true }
+      );
+      if (!rotated) {
+        const error = new Error('Booking berubah saat menyiapkan sesi pelunasan. Muat ulang riwayat booking lalu coba lagi.');
+        error.code = 'MIDTRANS_BOOKING_CHANGED';
+        throw error;
+      }
+
+      booking.balanceOrderId = nextOrderId;
+      parameters.transaction_details.order_id = nextOrderId;
+      console.warn('[midtrans] Previous balance order is terminal; using a fresh order ID for retry.');
+      return midtrans.createSnapTransaction(parameters);
+    }
+
+    await Booking.updateOne(
+      { _id: booking._id, balanceOrderId: previousOrderId, balancePaymentRequestAt: paymentRequestAt },
+      {
+        $set: {
+          balancePaymentStatus: previousStatus || 'unknown',
+          balanceMidtransTransactionId: previousTransaction.transaction_id || null,
+        },
+      }
+    );
+    const error = new Error(
+      previousStatus === 'pending'
+        ? 'Sesi pelunasan lama masih aktif di Midtrans. Selesaikan sesi itu sebelum mencoba lagi.'
+        : 'Sesi pelunasan lama sudah digunakan dengan status ' + (previousStatus || 'tidak diketahui') + '. Periksa dashboard Midtrans.'
     );
     error.code = 'MIDTRANS_EXISTING_TRANSACTION';
     throw error;
@@ -527,20 +702,18 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const nameParts = String(profile.nama || req.user.googleName || 'Pelanggan').trim().split(/\s+/);
       const firstName = nameParts.shift() || 'Pelanggan';
       const lastName = nameParts.join(' ');
-      const studio = B.getStudio(booking.studio);
       const snapExpiry = new Date(requestStartedAt.getTime() + duration * 60000);
+      const paymentItem = createMidtransItem(
+        booking.shootTypeId || 'studio-' + booking.studio,
+        (requestedPaymentType === 'dp' ? 'DP 50% - ' : 'Paket - ') + (booking.shootTypeName || 'Booking studio'),
+        payableAmount
+      );
       const parameters = {
         transaction_details: {
           order_id: booking.orderId,
-          gross_amount: payableAmount,
+          gross_amount: paymentItem.total,
         },
-        item_details: [{
-          id: booking.shootTypeId || 'studio-' + booking.studio,
-          price: payableAmount,
-          quantity: 1,
-          name: (requestedPaymentType === 'dp' ? 'DP 50% ' : '') + (booking.shootTypeName || 'Booking studio') + ' - ' +
-            (studio ? studio.name : 'Studio ' + booking.studio) + ' ' + booking.date + ' ' + booking.startTime,
-        }],
+        item_details: [paymentItem.item],
         customer_details: {
           first_name: firstName,
           ...(lastName ? { last_name: lastName } : {}),
@@ -610,6 +783,247 @@ module.exports = function bookingRoutes({ requireAuth }) {
     }
   });
 
+  // Buat sesi Midtrans kedua untuk pelunasan saldo booking DP.
+  router.post('/bookings/:id/balance-payment', requireAuth, async (req, res, next) => {
+    if (!cfg.PAYMENT_REQUIRED || !midtrans.isConfigured()) {
+      return res.status(503).json({ error: 'Pembayaran Midtrans belum diaktifkan atau belum dikonfigurasi.' });
+    }
+
+    const id = req.params.id;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+
+    try {
+      await expireStaleHolds();
+      let booking = await Booking.findOne({ _id: id, user: req.user._id })
+        .select('+balanceSnapToken +balanceSnapRedirectUrl');
+      if (!booking) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+      if (!booking.active || booking.status !== B.STATUS.CONFIRMED || !booking.paidAt) {
+        return res.status(409).json({ error: 'Pelunasan hanya tersedia setelah pembayaran awal terverifikasi.' });
+      }
+
+      const paidAmount = getPaidAmount(booking);
+      const remainingAmount = Math.max(0, booking.amount - paidAmount);
+      if (!remainingAmount) return res.status(409).json({ error: 'Booking ini sudah lunas.' });
+
+      let previousBalanceStatus = String(booking.balancePaymentStatus || '').toLowerCase();
+      let previousBalanceIsTerminal = TERMINAL_MIDTRANS_STATUSES.has(previousBalanceStatus);
+      if (booking.balanceSnapToken && booking.balanceOrderId && !previousBalanceIsTerminal) {
+        let previousPayment;
+        try {
+          previousPayment = await midtrans.getTransactionStatus(booking.balanceOrderId);
+          if (String(previousPayment.order_id) !== String(booking.balanceOrderId) ||
+              !sameAmount(previousPayment.gross_amount, booking.balanceAmount || remainingAmount)) {
+            await Booking.updateOne({ _id: booking._id }, { $set: { paymentIssue: 'amount_mismatch' } });
+            return res.status(409).json({ error: 'Nominal sesi pelunasan tidak cocok dengan sisa tagihan.' });
+          }
+        } catch (err) {
+          if (err.status !== 404) {
+            return res.status(502).json({ error: 'Belum dapat memeriksa sesi pelunasan. Coba lagi sebentar.' });
+          }
+          previousPayment = { transaction_status: 'not_found' };
+        }
+
+        previousBalanceStatus = String(previousPayment.transaction_status || '').toLowerCase();
+        previousBalanceIsTerminal = TERMINAL_MIDTRANS_STATUSES.has(previousBalanceStatus);
+        const previousFraudStatus = String(previousPayment.fraud_status || '').toLowerCase();
+        const previousAcceptedFraud = !previousFraudStatus || previousFraudStatus === 'accept';
+        const previousPaymentSucceeded = String(previousPayment.status_code) === '200' && previousAcceptedFraud &&
+          (previousBalanceStatus === 'settlement' || previousBalanceStatus === 'capture');
+
+        if (previousPaymentSucceeded) {
+          const now = new Date();
+          const paid = await Booking.findOneAndUpdate(
+            {
+              _id: booking._id,
+              active: true,
+              status: B.STATUS.CONFIRMED,
+              balanceOrderId: booking.balanceOrderId,
+              balancePaidAt: null,
+              paidAmount: { $lt: booking.amount },
+            },
+            {
+              $set: {
+                balancePaidAt: now,
+                balancePaidAmount: booking.balanceAmount || remainingAmount,
+                paidAmount: booking.amount,
+                balancePaymentStatus: previousBalanceStatus,
+                balanceMidtransTransactionId: previousPayment.transaction_id || null,
+                paymentIssue: null,
+              },
+            },
+            { new: true }
+          );
+          if (paid) {
+            await sendBalancePaymentConfirmationEmail(paid._id);
+            return res.json({ confirmed: true, fullyPaid: true });
+          }
+          const latest = await Booking.findById(booking._id);
+          if (latest && latest.balancePaidAt) {
+            await sendBalancePaymentConfirmationEmail(latest._id);
+            return res.json({ confirmed: true, fullyPaid: true });
+          }
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: booking.balanceOrderId, balancePaidAt: null },
+            { $set: { balancePaymentStatus: previousBalanceStatus, balanceMidtransTransactionId: previousPayment.transaction_id || null, paymentIssue: 'balance_paid_after_booking_changed' } }
+          );
+          return res.status(409).json({ error: 'Pelunasan terdeteksi, tetapi booking berubah. Hubungi admin studio.' });
+        }
+
+        if (previousBalanceIsTerminal) {
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: booking.balanceOrderId, balancePaidAt: null },
+            {
+              $set: { balancePaymentStatus: previousBalanceStatus, balancePaymentRequestAt: null },
+            $unset: { balanceSnapToken: '', balanceSnapRedirectUrl: '', balancePaymentExpiresAt: '' },
+            }
+          );
+        } else {
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: booking.balanceOrderId, balancePaidAt: null },
+            { $set: { balancePaymentStatus: previousAcceptedFraud ? (previousBalanceStatus || 'unknown') : 'challenge' } }
+          );
+          console.info('[midtrans] Reusing balance Snap session; redirect URL available:', Boolean(booking.balanceSnapRedirectUrl));
+          return res.json({
+            token: booking.balanceSnapToken,
+            redirectUrl: booking.balanceSnapRedirectUrl || null,
+            paymentAmount: booking.balanceAmount || remainingAmount,
+            expiresAt: booking.balancePaymentExpiresAt || null,
+          });
+        }
+      }
+
+      const now = new Date();
+      const staleBefore = new Date(now.getTime() - 30000);
+      const previousBalanceOrderId = booking.balanceOrderId || null;
+      const balanceOrderId = previousBalanceIsTerminal || !previousBalanceOrderId
+        ? B.newOrderId()
+        : previousBalanceOrderId;
+      booking = await Booking.findOneAndUpdate(
+        {
+          _id: id,
+          user: req.user._id,
+          active: true,
+          status: B.STATUS.CONFIRMED,
+          paidAt: { $ne: null },
+          paidAmount,
+          balancePaidAt: null,
+          balanceOrderId: previousBalanceOrderId,
+          $or: [{ balancePaymentRequestAt: null }, { balancePaymentRequestAt: { $lt: staleBefore } }],
+        },
+        {
+          $set: {
+            balanceOrderId,
+            balanceAmount: remainingAmount,
+            balancePaymentRequestAt: now,
+            ...(previousBalanceIsTerminal ? {
+              balancePaymentStatus: null,
+              balanceMidtransTransactionId: null,
+              balanceSnapToken: null,
+              balanceSnapRedirectUrl: null,
+              balancePaymentExpiresAt: null,
+            } : {}),
+          },
+        },
+        { new: true }
+      ).select('+balanceSnapToken +balanceSnapRedirectUrl');
+      if (!booking) {
+        const existing = await Booking.findOne({ _id: id, user: req.user._id })
+          .select('+balanceSnapToken +balanceSnapRedirectUrl');
+        if (existing && existing.balanceSnapToken && !TERMINAL_MIDTRANS_STATUSES.has(String(existing.balancePaymentStatus || '').toLowerCase())) {
+          return res.json({
+            token: existing.balanceSnapToken,
+            redirectUrl: existing.balanceSnapRedirectUrl || null,
+            paymentAmount: existing.balanceAmount || remainingAmount,
+            expiresAt: existing.balancePaymentExpiresAt || null,
+          });
+        }
+        return res.status(409).json({ error: 'Sesi pelunasan sedang disiapkan. Coba lagi sebentar.' });
+      }
+
+      const duration = Math.max(1, Number(cfg.HOLD_MINUTES) || 15);
+      const requestStartedAt = new Date();
+      const balancePaymentExpiresAt = new Date(requestStartedAt.getTime() + duration * 60000);
+      const profile = req.user.profile || {};
+      const nameParts = String(profile.nama || req.user.googleName || 'Pelanggan').trim().split(/\s+/);
+      const firstName = nameParts.shift() || 'Pelanggan';
+      const lastName = nameParts.join(' ');
+      const paymentItem = createMidtransItem(
+        'balance-' + (booking.shootTypeId || 'studio-' + booking.studio),
+        'Pelunasan - ' + (booking.shootTypeName || 'Booking studio'),
+        remainingAmount
+      );
+      const parameters = {
+        transaction_details: {
+          order_id: booking.balanceOrderId,
+          gross_amount: paymentItem.total,
+        },
+        item_details: [paymentItem.item],
+        customer_details: {
+          first_name: firstName,
+          ...(lastName ? { last_name: lastName } : {}),
+          email: req.user.email,
+          phone: profile.noHp || undefined,
+        },
+        ...(midtrans.finishUrl ? { callbacks: { finish: midtrans.finishUrl } } : {}),
+        credit_card: { secure: true },
+        expiry: {
+          start_time: formatMidtransTime(requestStartedAt),
+          unit: 'minute',
+          duration,
+        },
+      };
+
+      try {
+        const transaction = await createBalanceSnapTransactionWithRecovery(parameters, booking, now, remainingAmount);
+        if (typeof transaction.token !== 'string' || !transaction.token) {
+          throw new Error('Respons Midtrans tidak berisi token Snap untuk pelunasan.');
+        }
+        const redirectUrl = typeof transaction.redirect_url === 'string' ? transaction.redirect_url : null;
+        const saved = await Booking.findOneAndUpdate(
+          {
+            _id: booking._id,
+            user: req.user._id,
+            active: true,
+            status: B.STATUS.CONFIRMED,
+            balanceOrderId: booking.balanceOrderId,
+            balancePaymentRequestAt: now,
+            balancePaidAt: null,
+          },
+          {
+            $set: {
+              balanceSnapToken: transaction.token,
+              balanceSnapRedirectUrl: redirectUrl,
+              balancePaymentExpiresAt,
+              balancePaymentRequestAt: null,
+              balancePaymentStatus: 'created',
+            },
+          },
+          { new: true }
+        );
+        if (!saved) return res.status(409).json({ error: 'Booking berubah saat sesi pelunasan dibuat. Muat ulang booking.' });
+        return res.json({ token: transaction.token, redirectUrl, paymentAmount: remainingAmount, expiresAt: balancePaymentExpiresAt });
+      } catch (err) {
+        await Booking.updateOne(
+          { _id: booking._id, balancePaymentRequestAt: now },
+          { $set: { balancePaymentRequestAt: null } }
+        );
+        console.error('Gagal membuat sesi pelunasan Midtrans:', {
+          httpStatus: err.status || null,
+          code: err.code || (err.cause && err.cause.code) || null,
+          detail: err.midtransMessage || err.message,
+          requestId: err.midtransRequestId || null,
+        });
+        if (err.code === 'MIDTRANS_EXISTING_TRANSACTION' || err.code === 'MIDTRANS_BOOKING_CHANGED') {
+          return res.status(409).json({ error: err.message });
+        }
+        const detail = err.status ? ' (HTTP ' + err.status + ')' : '';
+        return res.status(502).json({ error: 'Gagal membuat sesi pelunasan Midtrans' + detail + '. Coba lagi.' });
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Konfirmasi dari callback browser hanya menjadi pemicu; status sebenarnya selalu dicek ke API Midtrans.
   router.post('/bookings/:id/payment/confirm', requireAuth, async (req, res, next) => {
     if (!cfg.PAYMENT_REQUIRED || !midtrans.isConfigured()) {
@@ -623,11 +1037,18 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const booking = await Booking.findOne({ _id: id, user: req.user._id });
       if (!booking) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
 
-      const payment = await midtrans.getTransactionStatus(booking.orderId);
-      if (String(payment.order_id) !== String(booking.orderId)) {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const isBalancePayment = body.paymentType === 'balance';
+      const orderId = isBalancePayment ? booking.balanceOrderId : booking.orderId;
+      if (!orderId) return res.status(409).json({ error: 'Sesi pelunasan belum dibuat.' });
+      const expectedPaymentAmount = isBalancePayment
+        ? (booking.balanceAmount || Math.max(0, booking.amount - (booking.paidAmount || 0)))
+        : getPaymentAmount(booking);
+      const payment = await midtrans.getTransactionStatus(orderId);
+      if (String(payment.order_id) !== String(orderId)) {
         return res.status(502).json({ error: 'Order ID pembayaran tidak cocok.' });
       }
-      if (!sameAmount(payment.gross_amount, getPaymentAmount(booking))) {
+      if (!sameAmount(payment.gross_amount, expectedPaymentAmount)) {
         await Booking.updateOne({ _id: booking._id }, { $set: { paymentIssue: 'amount_mismatch' } });
         return res.status(409).json({ error: 'Nominal pembayaran tidak cocok dengan booking.' });
       }
@@ -641,11 +1062,62 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const now = new Date();
 
       if (!successful) {
+        if (isBalancePayment) {
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: orderId, balancePaidAt: null },
+            { $set: { balancePaymentStatus: acceptedFraud ? (status || 'unknown') : 'challenge', balanceMidtransTransactionId: transactionId } }
+          );
+          return res.json({ confirmed: Boolean(booking.balancePaidAt), paymentStatus: status || 'unknown', balancePayment: true });
+        }
         await Booking.updateOne(
           { _id: booking._id, active: true, status: B.STATUS.PENDING, paidAt: null },
           { $set: { paymentStatus: acceptedFraud ? (status || 'unknown') : 'challenge', midtransTransactionId: transactionId } }
         );
         return res.json({ confirmed: Boolean(booking.paidAt), paymentStatus: status || 'unknown' });
+      }
+
+      if (isBalancePayment) {
+        const fullyPaid = await Booking.findOneAndUpdate(
+          {
+            _id: booking._id,
+            active: true,
+            status: B.STATUS.CONFIRMED,
+            paidAt: { $ne: null },
+            balanceOrderId: orderId,
+            balancePaidAt: null,
+            paidAmount: { $lt: booking.amount },
+          },
+          {
+            $set: {
+              balancePaidAt: now,
+              balancePaidAmount: expectedPaymentAmount,
+              paidAmount: booking.amount,
+              balancePaymentStatus: status,
+              balanceMidtransTransactionId: transactionId,
+              paymentIssue: null,
+            },
+          },
+          { new: true }
+        );
+        if (fullyPaid) {
+          await sendBalancePaymentConfirmationEmail(fullyPaid._id);
+          return res.json({ confirmed: true, fullyPaid: true, booking: serializeBooking(fullyPaid, now) });
+        }
+        const latest = await Booking.findById(booking._id);
+        if (latest && latest.balancePaidAt) {
+          await sendBalancePaymentConfirmationEmail(latest._id);
+          return res.json({ confirmed: true, fullyPaid: true, booking: serializeBooking(latest, now) });
+        }
+        await Booking.updateOne(
+          { _id: booking._id, balanceOrderId: orderId, balancePaidAt: null },
+          { $set: { balancePaymentStatus: status, balanceMidtransTransactionId: transactionId, paymentIssue: 'balance_paid_after_booking_changed' } }
+        );
+        return res.json({
+          confirmed: false,
+          paid: true,
+          paymentIssue: 'balance_paid_after_booking_changed',
+          message: 'Pelunasan diterima, tetapi booking berubah. Hubungi admin studio.',
+        });
       }
 
       const confirmed = await Booking.findOneAndUpdate(
@@ -707,6 +1179,9 @@ module.exports = function bookingRoutes({ requireAuth }) {
         rows.filter((booking) => booking.paidAt).forEach((booking) => {
           void sendPaymentConfirmationEmail(booking._id);
         });
+        rows.filter((booking) => booking.balancePaidAt).forEach((booking) => {
+          void sendBalancePaymentConfirmationEmail(booking._id);
+        });
       }
       const requests = rows.length
         ? await ScheduleChangeRequest.find({
@@ -753,12 +1228,15 @@ module.exports = function bookingRoutes({ requireAuth }) {
     }
 
     try {
-      const booking = await Booking.findOne({ orderId });
+      const booking = await Booking.findOne({ $or: [{ orderId }, { balanceOrderId: orderId }] });
       if (!booking) {
         console.warn('Notifikasi Midtrans untuk booking yang tidak ditemukan:', orderId);
         return res.status(200).json({ ok: true });
       }
-      const expectedPaymentAmount = getPaymentAmount(booking);
+      const isBalancePayment = String(booking.balanceOrderId || '') === orderId;
+      const expectedPaymentAmount = isBalancePayment
+        ? (booking.balanceAmount || Math.max(0, booking.amount - (booking.paidAmount || 0)))
+        : getPaymentAmount(booking);
       if (!sameAmount(payment.gross_amount, expectedPaymentAmount) ||
           !sameAmount(notification.gross_amount, expectedPaymentAmount) ||
           !sameAmount(payment.gross_amount, Number(notification.gross_amount))) {
@@ -776,6 +1254,46 @@ module.exports = function bookingRoutes({ requireAuth }) {
       const now = new Date();
 
       if (successful) {
+        if (isBalancePayment) {
+          const fullyPaid = await Booking.findOneAndUpdate(
+            {
+              _id: booking._id,
+              active: true,
+              status: B.STATUS.CONFIRMED,
+              paidAt: { $ne: null },
+              balanceOrderId: orderId,
+              balancePaidAt: null,
+              paidAmount: { $lt: booking.amount },
+            },
+            {
+              $set: {
+                balancePaidAt: now,
+                balancePaidAmount: expectedPaymentAmount,
+                paidAmount: booking.amount,
+                balancePaymentStatus: status,
+                balanceMidtransTransactionId: transactionId,
+                paymentIssue: null,
+              },
+            },
+            { new: true }
+          );
+          if (fullyPaid) {
+            await sendBalancePaymentConfirmationEmail(fullyPaid._id);
+            return res.status(200).json({ ok: true });
+          }
+          const latest = await Booking.findById(booking._id);
+          if (latest && latest.balancePaidAt) {
+            await sendBalancePaymentConfirmationEmail(latest._id);
+            return res.status(200).json({ ok: true });
+          }
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: orderId, balancePaidAt: null },
+            { $set: { balancePaymentStatus: status, balanceMidtransTransactionId: transactionId, paymentIssue: 'balance_paid_after_booking_changed' } }
+          );
+          console.error('Pelunasan diterima untuk booking yang berubah:', orderId);
+          return res.status(200).json({ ok: true });
+        }
+
         const confirmed = await Booking.findOneAndUpdate(
           {
             _id: booking._id,
@@ -829,6 +1347,18 @@ module.exports = function bookingRoutes({ requireAuth }) {
       }
 
       if (status === 'pending' || status === 'capture' || status === 'settlement') {
+        if (isBalancePayment) {
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: orderId, balancePaidAt: null },
+            {
+              $set: {
+                balancePaymentStatus: acceptedFraud ? status : 'challenge',
+                balanceMidtransTransactionId: transactionId,
+              },
+            }
+          );
+          return res.status(200).json({ ok: true });
+        }
         await Booking.updateOne(
           { _id: booking._id, active: true, status: B.STATUS.PENDING, paidAt: null },
           {
@@ -842,6 +1372,20 @@ module.exports = function bookingRoutes({ requireAuth }) {
       }
 
       if (['cancel', 'deny', 'expire', 'failure'].includes(status)) {
+        if (isBalancePayment) {
+          await Booking.updateOne(
+            { _id: booking._id, balanceOrderId: orderId, balancePaidAt: null },
+            {
+              $set: {
+                balancePaymentStatus: status,
+                balanceMidtransTransactionId: transactionId,
+                balancePaymentRequestAt: null,
+              },
+              $unset: { balanceSnapToken: '', balanceSnapRedirectUrl: '', balancePaymentExpiresAt: '' },
+            }
+          );
+          return res.status(200).json({ ok: true });
+        }
         const terminalStatus = status === 'expire' ? B.STATUS.EXPIRED : B.STATUS.CANCELLED;
         const failed = await Booking.findOneAndUpdate(
           { _id: booking._id, active: true, status: B.STATUS.PENDING, paidAt: null },
@@ -874,10 +1418,17 @@ module.exports = function bookingRoutes({ requireAuth }) {
         return res.status(200).json({ ok: true });
       }
 
-      await Booking.updateOne(
-        { _id: booking._id },
-        { $set: { paymentStatus: status || 'unknown', midtransTransactionId: transactionId } }
-      );
+      if (isBalancePayment) {
+        await Booking.updateOne(
+          { _id: booking._id, balanceOrderId: orderId },
+          { $set: { balancePaymentStatus: status || 'unknown', balanceMidtransTransactionId: transactionId } }
+        );
+      } else {
+        await Booking.updateOne(
+          { _id: booking._id },
+          { $set: { paymentStatus: status || 'unknown', midtransTransactionId: transactionId } }
+        );
+      }
       return res.status(200).json({ ok: true });
     } catch (err) {
       console.error('Gagal menyimpan status pembayaran Midtrans:', err.message);
