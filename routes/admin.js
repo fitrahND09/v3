@@ -391,7 +391,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
   }
 
   const now = new Date();
-  const bookingForAmount = await Booking.findById(changeRequest.booking).select('amount shootTypeId');
+  const bookingForAmount = await Booking.findById(changeRequest.booking).select('amount shootTypeId paidAt');
   let updatedBooking;
   try {
     updatedBooking = await Booking.findOneAndUpdate(
@@ -400,7 +400,6 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
         user: changeRequest.user,
         active: true,
         status: B.STATUS.CONFIRMED,
-        paidAt: null,
         startAt: { $gt: now },
         studio: changeRequest.current.studio,
         date: changeRequest.current.date,
@@ -413,7 +412,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
           startTime: target.slot.start,
           endTime: target.slot.end,
           startAt: B.slotStartAt(target.date, target.slot.start),
-          amount: bookingForAmount && bookingForAmount.shootTypeId
+          amount: bookingForAmount && (bookingForAmount.shootTypeId || bookingForAmount.paidAt)
             ? bookingForAmount.amount
             : target.studio.id === changeRequest.current.studio
               ? (bookingForAmount ? bookingForAmount.amount : 0)
@@ -439,7 +438,6 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
       currentBooking &&
       currentBooking.active &&
       currentBooking.status === B.STATUS.CONFIRMED &&
-      !currentBooking.paidAt &&
       currentBooking.startAt > now &&
       currentBooking.studio === changeRequest.current.studio &&
       currentBooking.date === changeRequest.current.date &&
@@ -450,7 +448,7 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
         {
           $set: {
             status: 'withdrawn',
-            adminNote: adminNote || 'Booking sudah berubah, dibayar, atau tidak aktif.',
+            adminNote: adminNote || 'Booking sudah berubah atau tidak aktif.',
             processedAt: now,
             processedBy: req.user._id,
             processingAt: null,

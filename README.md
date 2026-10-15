@@ -109,7 +109,7 @@ Aturan (dicek di server):
 - Begitu seseorang menekan **Pesan**, jam itu terkunci untuk semua orang: di layar pelanggan lain berubah menjadi **Terisi** dan tidak bisa diklik (lihat bagian berikutnya).
 - Maksimal 5 booking aktif (belum lewat) per akun, supaya satu orang tidak memborong jadwal. Atur lewat `MAX_ACTIVE_BOOKINGS` di `config/booking.js` (`0` = tanpa batas). Batas ini juga dijaga kalau satu akun mengirim banyak permintaan sekaligus: kelebihannya dibatalkan otomatis, mulai dari yang paling baru.
 - Booking hanya bisa dibatalkan sebelum jam mulai dan sebelum dibayar.
-- Pengguna bisa mengajukan perubahan untuk booking terkonfirmasi yang belum dibayar. Jadwal lama tetap berlaku sampai admin menyetujui permintaan; permintaan yang masih menunggu bisa ditarik dengan membatalkan booking.
+- Pengguna bisa mengajukan perubahan untuk booking terkonfirmasi yang belum lewat, termasuk booking yang sudah dibayar. Jadwal lama tetap berlaku sampai admin menyetujui permintaan; pembayaran dan harga booking tetap dipertahankan.
 
 ### Supaya tidak bentrok antar pelanggan (saat di-hosting)
 

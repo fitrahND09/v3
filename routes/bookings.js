@@ -102,7 +102,7 @@ function serializeBooking(b, now = new Date(), changeRequest = null) {
     upcoming, // belum lewat dan masih memegang jadwal
     canCancel: upcoming && !b.paidAt,
     scheduleChangeRequest,
-    canRequestChange: upcoming && b.status === B.STATUS.CONFIRMED && !b.paidAt && changeStatus !== 'pending',
+    canRequestChange: upcoming && b.status === B.STATUS.CONFIRMED && changeStatus !== 'pending',
   };
 }
 
@@ -840,9 +840,6 @@ module.exports = function bookingRoutes({ requireAuth }) {
       if (!booking) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
       if (!booking.active || booking.status !== B.STATUS.CONFIRMED) {
         return res.status(409).json({ error: 'Hanya booking terkonfirmasi yang masih aktif yang bisa diajukan perubahan.' });
-      }
-      if (booking.paidAt) {
-        return res.status(409).json({ error: 'Booking sudah dibayar. Hubungi admin untuk mengubah jadwal.' });
       }
       if (booking.startAt <= now) {
         return res.status(409).json({ error: 'Jadwal yang sudah lewat tidak bisa diubah.' });
