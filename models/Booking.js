@@ -3,7 +3,20 @@ const { STATUS } = require('../lib/booking');
 
 const bookingSchema = new mongoose.Schema(
   {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Booking online terkait akun Google; booking langsung memakai data pelanggan snapshot.
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      required() { return this.source !== 'onsite'; },
+    },
+    source: { type: String, enum: ['online', 'onsite'], default: 'online', required: true },
+    customer: {
+      nama: { type: String, trim: true, maxlength: 100, default: '' },
+      noHp: { type: String, trim: true, maxlength: 20, default: '' },
+      email: { type: String, trim: true, lowercase: true, maxlength: 254, default: '' },
+      alamat: { type: String, trim: true, maxlength: 500, default: '' },
+    },
 
     // Jadwal. Tanggal dan jam disimpan sebagai teks menurut zona waktu studio (WIB).
     studio: { type: Number, required: true },

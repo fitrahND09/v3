@@ -226,7 +226,7 @@ Dashboard admin tersedia di **http://localhost:3000/admin**. Admin login dengan 
 
 Tanpa ADMIN_EMAILS, endpoint admin menolak akses. Email lain yang berhasil login tetap mendapat 403; pemeriksaan akses dilakukan server, bukan hanya di tampilan dashboard.
 
-Dashboard menampilkan ringkasan, daftar booking, dan data profil pengguna. Admin bisa membuat booking terkonfirmasi, mengubah studio/tanggal/jam, atau membatalkan booking. Pembatalan melepas jadwal dari slot aktif, tetapi menyimpan catatan booking untuk riwayat. Booking yang sudah dibayar tidak bisa dibatalkan dari dashboard; proses refund perlu ditangani lebih dulu.
+Dashboard menampilkan ringkasan, daftar booking, dan akun online. Saat membuat booking, admin dapat memilih akun online yang sudah terdaftar atau mencatat pelanggan yang datang langsung. Untuk pelanggan langsung, nama dan nomor HP wajib diisi; email dan alamat boleh ditambahkan. Data pelanggan langsung disimpan bersama booking di collection `bookings`, jadi tidak memerlukan akun Google dan tetap muncul bersama booking online. Admin bisa mencari nama/no. HP/email, memfilter sumber booking, mengubah jadwal, atau membatalkan booking. Pembatalan melepas jadwal dari slot aktif, tetapi menyimpan catatan booking untuk riwayat. Booking yang sudah dibayar tidak bisa dibatalkan dari dashboard; proses refund perlu ditangani lebih dulu.
 
 Di menu **Permintaan perubahan**, admin melihat nama, email, dan nomor HP pemohon beserta jadwal saat ini, jadwal yang diminta, dan catatan pengguna. Admin dapat menolak permintaan atau menyetujui perubahan dengan jadwal yang diminta maupun jadwal pengganti. Slot diperiksa kembali saat keputusan disimpan; bila slot sudah diambil, pilih jadwal lain. Permintaan yang belum diproses tidak mengunci slot tujuan.
 
@@ -235,8 +235,8 @@ Di menu **Permintaan perubahan**, admin melihat nama, email, dan nomor HP pemoho
 | GET | /api/admin/me | Memastikan akun saat ini termasuk admin |
 | GET | /api/admin/summary | Ringkasan jumlah pengguna dan booking |
 | GET | /api/admin/users?q=...&page=1&limit=25 | Daftar/pencarian pengguna, termasuk profil |
-| GET | /api/admin/bookings?date=YYYY-MM-DD&status=confirmed&scope=upcoming&userId=...&page=1&limit=25 | Daftar booking dan filter tanggal, status, jadwal aktif/mendatang, atau pengguna |
-| POST | /api/admin/bookings | Buat booking terkonfirmasi atas nama pengguna terdaftar |
+| GET | /api/admin/bookings?date=YYYY-MM-DD&status=confirmed&scope=upcoming&source=onsite&q=...&userId=...&page=1&limit=25 | Daftar booking dan filter tanggal, status, jadwal, sumber, pelanggan, atau pengguna |
+| POST | /api/admin/bookings | Buat booking atas nama akun online (`userId`) atau pelanggan langsung (`source: "onsite", customer: { "nama": "...", "noHp": "...", "email": "...", "alamat": "..." }`) |
 | PUT | /api/admin/bookings/:id | Ubah jadwal atau batalkan booking |
 | DELETE | /api/admin/bookings/:id | Batalkan booking dan lepaskan slot, riwayat tetap tersimpan |
 | GET | /api/admin/schedule-change-requests?status=pending&page=1&limit=25 | Lihat pengajuan perubahan beserta data pemohon |
@@ -249,4 +249,8 @@ Di menu **Permintaan perubahan**, admin melihat nama, email, dan nomor HP pemoho
 - Jalankan `npm run check:booking` sekali di MongoDB yang akan dipakai (lihat bagian *Supaya tidak bentrok antar pelanggan*).
 - Token disimpan di `localStorage` supaya mudah dipakai juga dari aplikasi mobile. Untuk web saja, cookie `httpOnly` lebih aman terhadap XSS.
 uji coba
+
+## uji coba local
+jalakan dulu npm start
+buka cmd
 cloudflared tunnel --url http://localhost:3000

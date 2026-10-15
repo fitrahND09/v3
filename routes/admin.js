@@ -49,9 +49,17 @@ function serializeBooking(booking) {
   const user = booking.user && typeof booking.user === 'object' && booking.user.email
     ? serializeUser(booking.user)
     : null;
+  const customer = booking.customer || {};
   return {
     id: String(booking._id),
     user,
+    source: booking.source || 'online',
+    customer: {
+      nama: customer.nama || '',
+      noHp: customer.noHp || '',
+      email: customer.email || '',
+      alamat: customer.alamat || '',
+    },
     studio: booking.studio,
     studioName: studio ? studio.name : 'Studio ' + booking.studio,
     shootTypeId: booking.shootTypeId || null,
@@ -175,6 +183,29 @@ function validateSchedule(body, now) {
   return { errors, studio, date, slot };
 }
 
+function validateOnsiteCustomer(value) {
+  const body = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const customer = {
+    nama: typeof body.nama === 'string' ? body.nama.trim() : '',
+    noHp: typeof body.noHp === 'string' ? body.noHp.trim() : '',
+    email: typeof body.email === 'string' ? body.email.trim().toLowerCase() : '',
+    alamat: typeof body.alamat === 'string' ? body.alamat.trim() : '',
+  };
+  const errors = {};
+  if (!customer.nama) errors.nama = 'Nama pelanggan wajib diisi.';
+  else if (customer.nama.length > 100) errors.nama = 'Nama pelanggan maksimal 100 karakter.';
+  if (!customer.noHp) errors.noHp = 'No. HP pelanggan wajib diisi.';
+  else if (customer.noHp.length > 20 || !/^[+0-9().\s-]+$/.test(customer.noHp) ||
+      customer.noHp.replace(/\D/g, '').length < 8 || customer.noHp.replace(/\D/g, '').length > 15) {
+    errors.noHp = 'No. HP harus berisi 8 sampai 15 angka dan maksimal 20 karakter.';
+  }
+  if (customer.email && (customer.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email))) {
+    errors.email = 'Format email pelanggan tidak valid.';
+  }
+  if (customer.alamat.length > 500) errors.alamat = 'Alamat maksimal 500 karakter.';
+  return { customer, errors };
+}
+
 function noteValue(value) {
   if (value === undefined) return { note: '', error: null };
   if (typeof value !== 'string') return { note: '', error: 'Catatan harus berupa teks.' };
@@ -263,15 +294,16 @@ router.get('/summary', async (req, res) => {
   await expireStaleHolds();
   const now = new Date();
   const today = B.todayLocal(now);
-  const [users, bookings, activeBookings, todayBookings, pendingBookings, pendingChangeRequests] = await Promise.all([
+  const [users, bookings, activeBookings, todayBookings, pendingBookings, pendingChangeRequests, onsiteBookings] = await Promise.all([
     User.countDocuments(),
     Booking.countDocuments(),
     Booking.countDocuments({ active: true, startAt: { $gt: now } }),
     Booking.countDocuments({ date: today, active: true }),
     Booking.countDocuments({ status: B.STATUS.PENDING, active: true }),
     ScheduleChangeRequest.countDocuments({ status: 'pending' }),
+    Booking.countDocuments({ source: 'onsite' }),
   ]);
-  res.json({ summary: { users, bookings, activeBookings, todayBookings, pendingBookings, pendingChangeRequests, today } });
+  res.json({ summary: { users, bookings, activeBookings, todayBookings, pendingBookings, pendingChangeRequests, onsiteBookings, today } });
 });
 
 router.get('/users', async (req, res) => {
@@ -317,6 +349,34 @@ router.get('/bookings', async (req, res) => {
     filter.active = true;
     filter.startAt = { $gt: new Date() };
   }
+  const source = typeof req.query.source === 'string' ? req.query.source : '';
+  if (source && !['online', 'onsite'].includes(source)) {
+    return res.status(422).json({ error: 'Filter sumber booking tidak valid.' });
+  }
+  const searchText = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  const andFilters = [];
+  if (source === 'onsite') andFilters.push({ source: 'onsite' });
+  if (source === 'online') andFilters.push({ $or: [{ source: 'online' }, { source: { $exists: false } }] });
+  if (searchText) {
+    const search = new RegExp(escapeRegex(searchText), 'i');
+    const matchingUsers = await User.find({
+      $or: [
+        { email: search },
+        { googleName: search },
+        { 'profile.nama': search },
+        { 'profile.noHp': search },
+      ],
+    }).select('_id').lean();
+    andFilters.push({
+      $or: [
+        { 'customer.nama': search },
+        { 'customer.noHp': search },
+        { 'customer.email': search },
+        { user: { $in: matchingUsers.map((user) => user._id) } },
+      ],
+    });
+  }
+  if (andFilters.length) filter.$and = andFilters;
   if (typeof req.query.userId === 'string' && req.query.userId) {
     if (!validId(req.query.userId)) {
       return res.status(422).json({ error: 'Filter pengguna tidak valid.' });
@@ -560,41 +620,56 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
   res.json({ request: serializeChangeRequest(approved) });
 });
 
-// Admin dapat membuat booking terkonfirmasi atas nama pengguna yang sudah terdaftar.
+// Admin dapat membuat booking untuk akun online atau pelanggan yang datang langsung.
 router.post('/bookings', async (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  if (!validId(body.userId)) {
-    return res.status(422).json({ error: 'Pilih pengguna yang valid.', fields: { userId: 'Pengguna wajib dipilih.' } });
+  const source = body.source || 'online';
+  if (!['online', 'onsite'].includes(source)) {
+    return res.status(422).json({ error: 'Sumber booking tidak valid.' });
   }
-
   await expireStaleHolds();
   const now = new Date();
   const { errors, studio, date, slot } = validateSchedule(body, now);
-  const shootType = B.getShootType(body.shootTypeId);
-  if (!shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
+  const shootType = body.shootTypeId ? B.getShootType(body.shootTypeId) : null;
+  if (body.shootTypeId && !shootType) errors.shootTypeId = 'Jenis pemotretan tidak valid.';
+  if (source === 'online' && !shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
+  let customer = null;
+  let user = null;
+  if (source === 'online') {
+    if (!validId(body.userId)) {
+      errors.userId = 'Pengguna wajib dipilih.';
+    } else {
+      user = await User.findById(body.userId).select('_id');
+      if (!user) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+    }
+  } else {
+    const validated = validateOnsiteCustomer(body.customer);
+    customer = validated.customer;
+    Object.assign(errors, validated.errors);
+  }
   if (Object.keys(errors).length) {
     return res.status(422).json({ error: 'Data booking belum valid.', fields: errors });
   }
 
-  const user = await User.findById(body.userId).select('_id');
-  if (!user) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
-
   try {
+    const amount = shootType ? shootType.price : studio.price;
     const booking = await Booking.create({
-      user: user._id,
+      user: user ? user._id : null,
+      source,
+      customer: customer || undefined,
       studio: studio.id,
-      shootTypeId: shootType.id,
-      shootTypeName: shootType.name,
+      shootTypeId: shootType ? shootType.id : null,
+      shootTypeName: shootType ? shootType.name : null,
       date,
       startTime: slot.start,
       endTime: slot.end,
       startAt: B.slotStartAt(date, slot.start),
-      amount: shootType.price,
+      amount,
       orderId: B.newOrderId(),
       status: B.STATUS.CONFIRMED,
       active: true,
     });
-    await booking.populate('user', 'email googleName picture profile createdAt lastLoginAt');
+    if (booking.user) await booking.populate('user', 'email googleName picture profile createdAt lastLoginAt');
     res.status(201).json({ booking: serializeBooking(booking) });
   } catch (err) {
     if (B.isSlotConflict(err)) {
@@ -686,7 +761,7 @@ router.put('/bookings/:id', async (req, res) => {
       booking.studio !== updated.studio ||
       booking.date !== updated.date ||
       booking.startTime !== updated.startTime;
-    if (scheduleChanged) {
+    if (scheduleChanged && updated.user) {
       await sendScheduleChangeEmail({
         user: updated.user,
         current: {

@@ -117,15 +117,29 @@
     return cell;
   }
 
-  function makeUserCell(user) {
+  function makeUserCell(user, customer, source) {
     const cell = document.createElement('td');
     const profile = user && user.profile || {};
+    const snapshot = customer || {};
     const name = document.createElement('strong');
-    name.textContent = profile.nama || user && user.name || user && user.email || 'Pengguna';
+    name.textContent = user
+      ? profile.nama || user.name || user.email || 'Pelanggan online'
+      : snapshot.nama || 'Pelanggan langsung';
     cell.appendChild(name);
-    if (user && user.email && user.email !== name.textContent) {
+    const channel = document.createElement('small');
+    channel.className = 'channel-label';
+    channel.textContent = source === 'onsite' ? 'Datang langsung' : 'Online';
+    cell.appendChild(channel);
+    const phone = profile.noHp || snapshot.noHp;
+    const emailValue = user && user.email || snapshot.email;
+    if (phone) {
+      const phoneText = document.createElement('small');
+      phoneText.textContent = phone;
+      cell.appendChild(phoneText);
+    }
+    if (emailValue && emailValue !== name.textContent) {
       const email = document.createElement('small');
-      email.textContent = user.email;
+      email.textContent = emailValue;
       cell.appendChild(email);
     }
     return cell;
@@ -143,7 +157,7 @@
 
   function makeBookingRow(booking, withActions) {
     const row = document.createElement('tr');
-    row.appendChild(makeUserCell(booking.user));
+    row.appendChild(makeUserCell(booking.user, booking.customer, booking.source));
     const packageCell = document.createElement('td');
     if (booking.shootTypeName) {
       const packageName = document.createElement('strong');
@@ -256,6 +270,7 @@
     $('stat-bookings').textContent = String(summary.bookings);
     $('stat-active').textContent = String(summary.activeBookings);
     $('stat-today').textContent = String(summary.todayBookings);
+    $('stat-onsite-bookings').textContent = String(summary.onsiteBookings || 0);
     $('stat-today-date').textContent = displayDate(summary.today) + ' · WIB';
     const requestCount = $('change-request-count');
     requestCount.textContent = String(summary.pendingChangeRequests || 0);
@@ -267,9 +282,13 @@
     const date = $('filter-booking-date').value;
     const status = $('filter-booking-status').value;
     const scope = $('filter-booking-scope').value;
+    const source = $('filter-booking-source').value;
+    const query = $('filter-booking-query').value.trim();
     if (date) params.set('date', date);
     if (status) params.set('status', status);
     if (scope) params.set('scope', scope);
+    if (source) params.set('source', source);
+    if (query) params.set('q', query);
     if (state.bookingUserId) params.set('userId', state.bookingUserId);
     return params.toString();
   }
@@ -280,8 +299,10 @@
     $('booking-user-filter').textContent = '';
   }
 
-  function openBookingList({ date = '', scope = '' } = {}) {
+  function openBookingList({ date = '', scope = '', source = '' } = {}) {
     clearBookingUserFilter();
+    $('filter-booking-query').value = '';
+    $('filter-booking-source').value = source;
     $('filter-booking-date').value = date;
     $('filter-booking-status').value = '';
     $('filter-booking-scope').value = scope;
@@ -297,6 +318,8 @@
     $('filter-booking-date').value = '';
     $('filter-booking-status').value = '';
     $('filter-booking-scope').value = '';
+    $('filter-booking-query').value = '';
+    $('filter-booking-source').value = '';
     showPanel('bookings');
   }
 
@@ -687,41 +710,80 @@
     });
   }
 
+  function updateBookingPriceHint() {
+    if (!state.config) return;
+    const shootType = (state.config.shootTypes || []).find((type) => type.id === $('booking-shoot-type').value);
+    const studio = (state.config.studios || []).find((item) => item.id === Number($('booking-studio').value));
+    if (shootType) {
+      $('booking-price-hint').textContent = 'Harga paket ' + shootType.name + ': ' + rupiah(shootType.price) + '.';
+    } else if ($('booking-source').value === 'onsite' && studio) {
+      $('booking-price-hint').textContent = 'Tanpa paket pemotretan: harga sesi ' + studio.name + ' ' + rupiah(studio.price) + '.';
+    } else {
+      $('booking-price-hint').textContent = 'Pilih paket pemotretan untuk melihat harga booking.';
+    }
+  }
+
+  function syncBookingSource() {
+    const editing = Boolean(state.editingBooking);
+    const onsite = !editing && $('booking-source').value === 'onsite';
+    $('booking-source-wrap').hidden = editing;
+    $('booking-user-wrap').hidden = editing || onsite;
+    $('booking-customer-fields').hidden = editing || !onsite;
+    $('booking-user').required = !editing && !onsite;
+    ['booking-customer-name', 'booking-customer-phone', 'booking-customer-email', 'booking-customer-address']
+      .forEach((id) => { $(id).disabled = !onsite; });
+    $('booking-customer-name').required = onsite;
+    $('booking-customer-phone').required = onsite;
+    $('booking-shoot-type').required = !editing && !onsite;
+    if (!editing) {
+      $('dialog-hint').textContent = onsite
+        ? 'Booking pelanggan datang langsung akan tercatat bersama booking online dan menahan slot yang dipilih.'
+        : 'Pilih akun online yang sudah terdaftar; booking akan muncul di riwayat akun tersebut.';
+    }
+    updateBookingPriceHint();
+  }
+
+  async function onBookingSourceChange() {
+    syncBookingSource();
+    if ($('booking-source').value !== 'online') return;
+    try {
+      fillUserOptions(await loadUserOptions());
+      setMessage($('dialog-message'), '');
+    } catch (error) {
+      setMessage($('dialog-message'), 'Daftar akun online gagal dimuat. ' + error.message);
+    }
+  }
+
   async function openCreateDialog() {
     state.editingBooking = null;
     $('booking-form').reset();
+    $('booking-source').value = 'onsite';
     $('booking-user').disabled = false;
     $('dialog-title').textContent = 'Booking baru';
     $('dialog-save').textContent = 'Simpan booking';
-    $('booking-user-wrap').hidden = false;
     $('booking-status').closest('label').hidden = true;
     populateShootTypes();
     $('booking-shoot-type').value = '';
-    $('booking-shoot-type').required = true;
     $('booking-date').min = state.config.today;
     $('booking-date').max = state.config.maxDate;
     $('booking-date').value = state.config.today;
     populateStudios();
+    fillUserOptions(state.usersForCreate || []);
     setMessage($('dialog-message'), '');
-    $('dialog-hint').textContent = 'Booking yang dibuat admin langsung berstatus terkonfirmasi.';
+    $('dialog-hint').textContent = 'Booking langsung akan tercatat bersama booking online dan menahan slot yang dipilih.';
+    syncBookingSource();
     syncScheduleFields();
-    try {
-      const users = await loadUserOptions();
-      fillUserOptions(users);
-      $('booking-dialog').showModal();
-      await updateTimeOptions();
-    } catch (error) {
-      showPageMessage(error.message);
-    }
+    $('booking-dialog').showModal();
+    await updateTimeOptions();
   }
 
   async function openEditDialog(booking) {
     state.editingBooking = booking;
     $('booking-form').reset();
+    $('booking-source').value = booking.source || (booking.user ? 'online' : 'onsite');
     $('booking-user').disabled = true;
     $('dialog-title').textContent = 'Ubah booking';
     $('dialog-save').textContent = 'Simpan perubahan';
-    $('booking-user-wrap').hidden = true;
     $('booking-status').closest('label').hidden = false;
     $('booking-status').value = booking.status === 'cancelled' ? 'cancelled' : 'confirmed';
     $('booking-date').min = state.config.today;
@@ -729,11 +791,11 @@
     populateStudios();
     populateShootTypes();
     $('booking-shoot-type').value = booking.shootTypeId || '';
-    $('booking-shoot-type').required = false;
     $('booking-studio').value = String(booking.studio);
     $('booking-date').value = booking.date;
     $('booking-time').value = booking.startTime;
     setMessage($('dialog-message'), '');
+    syncBookingSource();
     $('dialog-hint').textContent = booking.status === 'pending_payment'
       ? 'Menyimpan booking menunggu pembayaran akan mengubahnya menjadi terkonfirmasi.'
       : 'Perubahan jadwal akan diperiksa agar tidak bentrok dengan booking aktif lain.';
@@ -759,8 +821,20 @@
     };
     if ($('booking-shoot-type').value) body.shootTypeId = $('booking-shoot-type').value;
     const editing = state.editingBooking;
-    if (editing) body.status = $('booking-status').value;
-    else body.userId = $('booking-user').value;
+    if (editing) {
+      body.status = $('booking-status').value;
+    } else if ($('booking-source').value === 'onsite') {
+      body.source = 'onsite';
+      body.customer = {
+        nama: $('booking-customer-name').value,
+        noHp: $('booking-customer-phone').value,
+        email: $('booking-customer-email').value,
+        alamat: $('booking-customer-address').value,
+      };
+    } else {
+      body.source = 'online';
+      body.userId = $('booking-user').value;
+    }
 
     try {
       if (editing) {
@@ -768,7 +842,9 @@
         showPageMessage('Perubahan booking tersimpan.', 'ok');
       } else {
         await api('/api/admin/bookings', { method: 'POST', body });
-        showPageMessage('Booking berhasil dibuat.', 'ok');
+        showPageMessage(body.source === 'onsite'
+          ? 'Booking pelanggan langsung berhasil dicatat.'
+          : 'Booking berhasil dibuat.', 'ok');
       }
       closeDialog();
       await Promise.all([loadBookings(1), loadRecentBookings(), loadSummary()]);
@@ -788,7 +864,8 @@
   async function cancelBooking(id) {
     const booking = state.bookingById.get(id);
     if (!booking) return;
-    const userName = booking.user && (booking.user.profile && booking.user.profile.nama || booking.user.email);
+    const userName = booking.customer && booking.customer.nama ||
+      booking.user && (booking.user.profile && booking.user.profile.nama || booking.user.email);
     const confirmed = window.confirm('Batalkan booking ' + (userName || '') + ', ' +
       displayDate(booking.date) + ' pukul ' + booking.startTime + '? Jadwal akan dilepas.');
     if (!confirmed) return;
@@ -908,6 +985,7 @@
   });
   $('open-all-bookings').addEventListener('click', () => openBookingList());
   $('open-upcoming-bookings').addEventListener('click', () => openBookingList({ scope: 'upcoming' }));
+  $('open-onsite-bookings').addEventListener('click', () => openBookingList({ source: 'onsite' }));
   $('open-today-bookings').addEventListener('click', () => {
     if (state.todayDate) openBookingList({ date: state.todayDate, scope: 'active' });
   });
@@ -926,6 +1004,8 @@
     $('filter-booking-date').value = '';
     $('filter-booking-status').value = '';
     $('filter-booking-scope').value = '';
+    $('filter-booking-source').value = '';
+    $('filter-booking-query').value = '';
     loadBookings(1).catch(showRequestError);
   });
   $('user-search-form').addEventListener('submit', (event) => {
@@ -950,7 +1030,12 @@
   $('changes-next').addEventListener('click', () => loadChangeRequests(state.changePage + 1).catch(showRequestError));
   $('booking-rows').addEventListener('click', onBookingTableClick);
   $('change-request-rows').addEventListener('click', onChangeRequestTableClick);
-  $('booking-studio').addEventListener('change', updateTimeOptions);
+  $('booking-source').addEventListener('change', onBookingSourceChange);
+  $('booking-shoot-type').addEventListener('change', updateBookingPriceHint);
+  $('booking-studio').addEventListener('change', () => {
+    updateBookingPriceHint();
+    updateTimeOptions();
+  });
   $('booking-date').addEventListener('change', updateTimeOptions);
   $('booking-status').addEventListener('change', () => {
     syncScheduleFields();
