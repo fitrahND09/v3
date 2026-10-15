@@ -1,0 +1,270 @@
+﻿(function () {
+  'use strict';
+  const App = window.StudioApp;
+  const { $, bk, setMsg, api, rupiah, tanggalIndo, tokenStore } = App;
+      function updateBookButton() {
+        const ok = bk.user && bk.user.profileComplete && bk.studio !== null && bk.startTime !== null && !bk.busy;
+        $('btn-book').disabled = !ok;
+      }
+
+      function updateGate() {
+        $('booking-gate').hidden = !bk.user || bk.user.profileComplete;
+        updateBookButton();
+      }
+
+      // Error dari API booking: sesi habis -> kembali ke login, selain itu tampilkan pesannya.
+      function bookingError(err, el) {
+        if (err.status === 401) {
+          tokenStore.set(null);
+          App.auth.showLogin('Sesi berakhir. Silakan login lagi.', 'error');
+          return;
+        }
+        setMsg(el, err.fields ? Object.values(err.fields).join(' ') : err.message, 'error');
+      }
+
+      function resetBooking() {
+        bk.epoch++;
+        bk.seq++;
+        bk.changeSeq++;
+        bk.changeBooking = null;
+        if ($('change-request-dialog').open) $('change-request-dialog').close();
+        bk.user = null;
+        bk.cfg = null;
+        bk.started = false;
+        bk.studio = null;
+        bk.slots = [];
+        bk.startTime = null;
+        bk.busy = false;
+        $('studio-list').textContent = '';
+        $('slots').textContent = '';
+        $('my-bookings').textContent = '';
+        $('no-bookings').hidden = true;
+        $('summary').hidden = true;
+        $('tz-label').textContent = '';
+        $('btn-book').disabled = true;
+        $('btn-book').textContent = 'Pesan';
+        ['slots-msg', 'booking-msg', 'mybookings-msg'].forEach((id) => setMsg($(id), ''));
+      }
+
+      async function initBooking() {
+        const epoch = bk.epoch;
+        try {
+          const cfg = await api('/api/studios');
+          if (epoch !== bk.epoch) return;
+          bk.cfg = cfg;
+          if (cfg.paymentRequired && !cfg.paymentReady) {
+            setMsg($('booking-msg'), 'Pembayaran aktif tetapi Midtrans belum dikonfigurasi di server.', 'error');
+          }
+          $('tz-label').textContent = '(waktu ' + cfg.timezone + ')';
+          const date = $('tanggal');
+          date.min = cfg.today;
+          date.max = cfg.maxDate;
+          date.value = cfg.today;
+          renderStudios();
+          renderSlots();
+          App.bookings.loadMyBookings();
+        } catch (err) {
+          if (epoch === bk.epoch) bookingError(err, $('booking-msg'));
+        }
+      }
+
+      function markStudio() {
+        $('studio-list').querySelectorAll('.chip').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(Number(btn.dataset.studio) === bk.studio));
+        });
+      }
+
+      function renderStudios() {
+        const box = $('studio-list');
+        box.textContent = '';
+        bk.cfg.studios.forEach((s) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip';
+          btn.dataset.studio = String(s.id);
+          const name = document.createElement('strong');
+          name.textContent = s.name;
+          const price = document.createElement('small');
+          price.textContent = rupiah(s.price) + ' / sesi';
+          btn.append(name, price);
+          btn.addEventListener('click', () => {
+            bk.studio = s.id;
+            markStudio();
+            setMsg($('booking-msg'), '');
+            loadSlots();
+          });
+          box.appendChild(btn);
+        });
+        markStudio();
+      }
+
+      // Ringkasan pilihan + petunjuk di bawah daftar jam
+      function paintSlots() {
+        $('slots').querySelectorAll('.slot').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.start === bk.startTime));
+        });
+
+        let hint = '';
+        if (bk.studio === null) hint = 'Pilih studio dulu untuk melihat jam yang tersedia.';
+        else if (!$('tanggal').value) hint = 'Pilih tanggal.';
+        else if (bk.slots.length && !bk.slots.some((s) => s.available)) hint = 'Semua jam di tanggal ini sudah penuh atau lewat.';
+        else if (bk.slots.length && bk.startTime === null) hint = 'Pilih jam mulai.';
+        setMsg($('slots-msg'), hint);
+
+        const studio = bk.cfg && bk.cfg.studios.find((s) => s.id === bk.studio);
+        const slot = bk.slots.find((s) => s.start === bk.startTime);
+        if (studio && slot) {
+          $('sum-title').textContent = studio.name + ' · ' + slot.start + '–' + slot.end + ' ' + bk.cfg.timezone;
+          $('sum-detail').textContent = tanggalIndo($('tanggal').value) + ' · ' + rupiah(studio.price);
+          $('summary').hidden = false;
+        } else {
+          $('summary').hidden = true;
+        }
+        updateBookButton();
+      }
+
+      const slotNote = (s) => (s.mine ? 'Punyamu' : s.reason === 'booked' ? 'Terisi' : s.reason === 'past' ? 'Lewat' : '');
+
+      // Kalau daftar jamnya sama dengan yang sudah tampil, tombol hanya diperbarui di tempat (tidak dibuat ulang),
+      // supaya fokus keyboard tidak hilang setiap kali jadwal disegarkan otomatis.
+      function renderSlots() {
+        const box = $('slots');
+        const buttons = Array.from(box.querySelectorAll('.slot'));
+        const sameList = buttons.length === bk.slots.length && buttons.every((btn, i) => btn.dataset.start === bk.slots[i].start);
+
+        if (sameList) {
+          bk.slots.forEach((s, i) => {
+            const btn = buttons[i];
+            btn.disabled = !s.available;
+            btn.classList.toggle('mine', Boolean(s.mine));
+            btn.lastChild.textContent = slotNote(s);
+          });
+        } else {
+          box.textContent = '';
+          bk.slots.forEach((s) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'slot' + (s.mine ? ' mine' : '');
+            btn.dataset.start = s.start;
+            btn.disabled = !s.available;
+            const time = document.createElement('span');
+            time.textContent = s.start;
+            const note = document.createElement('small');
+            note.textContent = slotNote(s);
+            btn.append(time, note);
+            btn.addEventListener('click', () => {
+              // Jam yang baru terisi tidak bisa dipilih lagi (tombolnya sudah nonaktif); jaga-jaga kalau klik lolos.
+              const now = bk.slots.find((x) => x.start === s.start);
+              if (!now || !now.available) return;
+              bk.startTime = s.start;
+              paintSlots();
+            });
+            box.appendChild(btn);
+          });
+        }
+        paintSlots();
+      }
+
+      // keep: pertahankan jam terpilih kalau masih tersedia setelah dimuat ulang.
+      // silent: penyegaran otomatis di latar belakang. Tidak menampilkan "Memuat jadwal...", tidak menimpa panel
+      //         respons, dan galat jaringan sesaat diabaikan (daftar lama tetap tampil sampai penyegaran berikutnya).
+      async function loadSlots({ keep = false, silent = false } = {}) {
+        const date = $('tanggal').value;
+        if (!keep) bk.startTime = null; // saat keep, pilihan dibiarkan selama permintaan berjalan
+        if (bk.studio === null || !date) {
+          bk.slots = [];
+          bk.startTime = null;
+          renderSlots();
+          return;
+        }
+
+        const epoch = bk.epoch;
+        const seq = ++bk.seq;
+        if (!silent) setMsg($('slots-msg'), 'Memuat jadwal...');
+        try {
+          const data = await api('/api/studios/' + bk.studio + '/availability?date=' + encodeURIComponent(date), {
+            auth: true,
+            quiet: silent,
+          });
+          if (epoch !== bk.epoch || seq !== bk.seq) return;
+
+          // Baca pilihan SESUDAH jawaban datang: pengguna mungkin baru saja memilih jam saat permintaan berjalan.
+          const chosen = bk.startTime;
+          const now = chosen === null ? null : data.slots.find((s) => s.start === chosen);
+          const lost = chosen !== null && !(now && now.available);
+          bk.slots = data.slots;
+          if (lost) bk.startTime = null;
+          renderSlots();
+
+          if (lost && silent) {
+            const why = now && now.mine
+              ? 'Jam ' + chosen + ' sudah kamu pesan.'
+              : now && now.reason === 'past'
+                ? 'Jam ' + chosen + ' sudah lewat. Pilih jam lain.'
+                : 'Jam ' + chosen + ' baru saja dipesan orang lain. Pilih jam lain.';
+            setMsg($('booking-msg'), why, 'error');
+          }
+        } catch (err) {
+          if (epoch !== bk.epoch || seq !== bk.seq) return;
+          if (silent && err.status !== 401 && err.status !== 422) return; // gangguan sesaat: coba lagi nanti
+          bk.slots = [];
+          bk.startTime = null;
+          renderSlots();
+          bookingError(err, $('slots-msg'));
+        }
+      }
+  $('tanggal').addEventListener('change', () => {
+    setMsg($('booking-msg'), '');
+    loadSlots();
+  });
+
+  $('btn-book').addEventListener('click', async () => {
+    if ($('btn-book').disabled) return;
+    const epoch = bk.epoch;
+    const body = { studio: bk.studio, date: $('tanggal').value, startTime: bk.startTime };
+    bk.busy = true;
+    updateBookButton();
+    $('btn-book').textContent = 'Memesan...';
+    setMsg($('booking-msg'), '');
+    try {
+      const { message } = await api('/api/bookings', { method: 'POST', auth: true, body });
+      if (epoch !== bk.epoch) return;
+      setMsg($('booking-msg'), message, 'ok');
+      await Promise.all([loadSlots(), App.bookings.loadMyBookings()]);
+    } catch (err) {
+      if (epoch !== bk.epoch) return;
+      bookingError(err, $('booking-msg'));
+      if (err.status === 409 || err.status === 422) await loadSlots({ keep: true });
+    } finally {
+      bk.busy = false;
+      $('btn-book').textContent = 'Pesan';
+      updateBookButton();
+    }
+  });
+
+  const POLL_MS = 8000;
+  let pollBusy = false;
+  function canPoll() {
+    return Boolean(
+      bk.started && bk.cfg && !bk.busy && bk.studio !== null && $('tanggal').value &&
+      !$('view-app').hidden && !$('panel-booking').hidden && document.visibilityState === 'visible'
+    );
+  }
+  async function pollSlots() {
+    if (pollBusy || !canPoll()) return;
+    pollBusy = true;
+    try { await loadSlots({ keep: true, silent: true }); }
+    finally { pollBusy = false; }
+  }
+  function refreshNow() {
+    if (!bk.started || !bk.cfg || $('view-app').hidden || document.visibilityState !== 'visible') return;
+    if (!$('panel-booking').hidden && !bk.busy) pollSlots();
+    App.bookings.loadMyBookings({ silent: true });
+  }
+  setInterval(pollSlots, POLL_MS);
+  document.addEventListener('visibilitychange', refreshNow);
+  window.addEventListener('focus', refreshNow);
+
+  App.booking = { updateGate, resetBooking, initBooking, loadSlots, refreshNow };
+  App.bookingError = bookingError;
+})();

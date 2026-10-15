@@ -1,0 +1,186 @@
+﻿(function () {
+  'use strict';
+  const App = window.StudioApp;
+  const { $, bk, setMsg, api, rupiah } = App;
+  let midtransClientKey = null;
+  let midtransIsProduction = false;
+  let snapScriptPromise = null;
+  const paymentStatusWatchers = new Map();
+  function configure(config) {
+    midtransClientKey = config.midtransClientKey;
+    midtransIsProduction = Boolean(config.midtransIsProduction);
+  }
+      function loadMidtransSnap() {
+        if (window.snap && typeof window.snap.pay === 'function') return Promise.resolve();
+        if (!midtransClientKey) return Promise.reject(new Error('MIDTRANS_CLIENT_KEY belum dikonfigurasi di server.'));
+        if (snapScriptPromise) return snapScriptPromise;
+
+        snapScriptPromise = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          let timeoutId;
+          const fail = (message) => {
+            window.clearTimeout(timeoutId);
+            script.onload = null;
+            script.onerror = null;
+            script.remove();
+            snapScriptPromise = null;
+            reject(new Error(message));
+          };
+          script.src = midtransIsProduction
+            ? 'https://app.midtrans.com/snap/snap.js'
+            : 'https://app.sandbox.midtrans.com/snap/snap.js';
+          script.dataset.clientKey = midtransClientKey;
+          script.onload = () => {
+            window.clearTimeout(timeoutId);
+            resolve();
+          };
+          script.onerror = () => fail('Gagal memuat Snap Midtrans. Periksa koneksi internet lalu coba lagi.');
+          timeoutId = window.setTimeout(() => {
+            fail('Snap Midtrans terlalu lama dimuat. Coba lagi atau gunakan tautan pembayaran langsung jika tersedia.');
+          }, 12000);
+          document.head.appendChild(script);
+        });
+        return snapScriptPromise;
+      }
+
+      function validSnapRedirectUrl(value) {
+        try {
+          const url = new URL(value);
+          const expectedOrigin = midtransIsProduction
+            ? 'https://app.midtrans.com'
+            : 'https://app.sandbox.midtrans.com';
+          return url.origin === expectedOrigin && url.pathname.startsWith('/snap/');
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function showPaymentFallback(url) {
+        if (!validSnapRedirectUrl(url)) return;
+        const message = $('mybookings-msg');
+        message.className = 'msg';
+        message.replaceChildren(document.createTextNode('Jika dialog pembayaran tidak muncul, '));
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'buka halaman pembayaran Midtrans';
+        message.append(link, document.createTextNode('.'));
+      }
+
+      function watchPaymentStatus(booking, epoch, keepPolling = true) {
+        if (!booking || !booking.id) return;
+        const existing = paymentStatusWatchers.get(booking.id);
+        if (existing) {
+          if (keepPolling) existing.keepPolling = true;
+          return;
+        }
+        const expiresAt = booking.expiresAt ? new Date(booking.expiresAt).getTime() : Date.now() + 15 * 60 * 1000;
+        const watcher = { timer: null, keepPolling };
+        paymentStatusWatchers.set(booking.id, watcher);
+
+        const stop = () => {
+          if (watcher.timer) window.clearTimeout(watcher.timer);
+          paymentStatusWatchers.delete(booking.id);
+        };
+        const check = async () => {
+          if (epoch !== bk.epoch) return stop();
+          try {
+            const result = await api('/api/bookings/' + booking.id + '/payment/confirm', {
+              method: 'POST', auth: true, quiet: true, timeoutMs: 10000,
+            });
+            if (epoch !== bk.epoch) return stop();
+            if (result.confirmed) {
+              stop();
+              setMsg($('mybookings-msg'), 'Pembayaran terkonfirmasi. Booking sekarang terpesan.', 'ok');
+              await App.bookings.loadMyBookings({ silent: true });
+              return;
+            }
+            if (result.paid) {
+              stop();
+              setMsg($('mybookings-msg'), result.message || 'Pembayaran diterima, tetapi booking perlu ditindaklanjuti admin.', 'error');
+              await App.bookings.loadMyBookings({ silent: true });
+              return;
+            }
+          } catch (err) {
+            if (err.status === 401) {
+              stop();
+              App.bookingError(err, $('mybookings-msg'));
+              return;
+            }
+            if (err.status === 409) {
+              stop();
+              App.bookingError(err, $('mybookings-msg'));
+              return;
+            }
+          }
+
+          if (watcher.keepPolling && Date.now() < expiresAt) {
+            watcher.timer = window.setTimeout(check, 5000);
+          } else {
+            stop();
+          }
+        };
+
+        check();
+      }
+
+      async function startPayment(booking, button) {
+        const epoch = bk.epoch;
+        button.disabled = true;
+        button.textContent = 'Membuat sesi pembayaran...';
+        setMsg($('mybookings-msg'), '');
+        try {
+          const payment = await api('/api/bookings/' + booking.id + '/payment', {
+            method: 'POST', auth: true, timeoutMs: 20000,
+          });
+          if (epoch !== bk.epoch) return;
+          if (validSnapRedirectUrl(payment.redirectUrl)) {
+            button.textContent = 'Mengarahkan ke halaman pembayaran...';
+            window.location.assign(payment.redirectUrl);
+            return;
+          }
+          button.textContent = 'Memuat checkout Midtrans...';
+          await loadMidtransSnap();
+          if (!window.snap || typeof window.snap.pay !== 'function') {
+            throw new Error('Snap Midtrans selesai dimuat tetapi fungsi checkout tidak tersedia. Muat ulang halaman lalu coba lagi.');
+          }
+          button.textContent = 'Membuka pembayaran...';
+          window.snap.pay(payment.token, {
+            onSuccess: () => {
+              if (epoch !== bk.epoch) return;
+              setMsg($('mybookings-msg'), 'Memastikan pembayaran ke Midtrans...', '');
+              watchPaymentStatus(booking, epoch);
+            },
+            onPending: () => {
+              if (epoch !== bk.epoch) return;
+              setMsg($('mybookings-msg'), 'Pembayaran masih menunggu. Selesaikan instruksi pembayaran dari Midtrans.', '');
+              watchPaymentStatus(booking, epoch);
+            },
+            onError: () => {
+              if (epoch !== bk.epoch) return;
+              setMsg($('mybookings-msg'), 'Pembayaran belum berhasil. Periksa statusnya atau coba lagi.', 'error');
+              App.bookings.loadMyBookings({ silent: true });
+            },
+            onClose: () => {
+              if (epoch === bk.epoch) {
+                watchPaymentStatus(booking, epoch);
+                App.bookings.loadMyBookings({ silent: true });
+              }
+            },
+          });
+          showPaymentFallback(payment.redirectUrl);
+        } catch (err) {
+          if (epoch === bk.epoch) {
+            App.bookingError(err, $('mybookings-msg'));
+            await App.bookings.loadMyBookings({ silent: true });
+          }
+        } finally {
+          if (epoch === bk.epoch) {
+            button.disabled = false;
+            button.textContent = 'Bayar ' + rupiah(booking.amount);
+          }
+        }
+      }
+  App.payments = { configure, watchPaymentStatus, startPayment };
+})();

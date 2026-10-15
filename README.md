@@ -114,7 +114,7 @@ Aturan (dicek di server):
 ### Supaya tidak bentrok antar pelanggan (saat di-hosting)
 
 - **Penjaga utama ada di database**, bukan di tampilan: index unik `studio + tanggal + jam` (hanya untuk booking `active`). Walau 20 orang menekan Pesan di milidetik yang sama, hanya satu yang lolos; yang lain menerima `409` dan daftar jamnya langsung disegarkan.
-- **Jadwal terbarui sendiri.** Selama tab Booking terbuka, halaman menanyakan jadwal ke server tiap 8 detik (`POLL_MS` di `public/index.html`), dan langsung saat pengguna kembali ke tab. Jam yang baru dipesan orang lain menjadi **Terisi**, tombolnya nonaktif, dan kalau jam itu sedang dipilih, pilihannya dibatalkan dengan pesan. Penyegaran berhenti saat tab tersembunyi, di tab Data diri, atau setelah keluar, jadi ringan untuk server. Jarak 8 detik adalah selisih terlama sebelum layar lain ikut berubah; selama jeda itu, yang menang tetap ditentukan database.
+- **Jadwal terbarui sendiri.** Selama tab Booking terbuka, halaman menanyakan jadwal ke server tiap 8 detik (`POLL_MS` di `public/js/booking.js`), dan langsung saat pengguna kembali ke tab. Jam yang baru dipesan orang lain menjadi **Terisi**, tombolnya nonaktif, dan kalau jam itu sedang dipilih, pilihannya dibatalkan dengan pesan. Penyegaran berhenti saat tab tersembunyi, di tab Data diri, atau setelah keluar, jadi ringan untuk server. Jarak 8 detik adalah selisih terlama sebelum layar lain ikut berubah; selama jeda itu, yang menang tetap ditentukan database.
 - **Jawaban API tidak boleh di-cache.** Semua `/api/*` dikirim dengan `Cache-Control: no-store`. Kalau memakai Cloudflare atau CDN lain, jangan buat aturan cache untuk path `/api/*`, kalau tidak pelanggan bisa melihat jadwal basi.
 - Endpoint jadwal hanya membaca (tidak menulis ke database), karena dipanggil berkala oleh banyak halaman.
 - **Uji di MongoDB-mu sendiri sebelum dibuka untuk umum:**
@@ -169,19 +169,41 @@ Endpoint-nya sama. Kirim ID token Google ke `POST /api/auth/google`, simpan `tok
 
 ```
 google-login-api/
-├── server.js            # titik masuk: konek MongoDB, buat index, jalankan server
-├── app.js               # aplikasi Express: login dan data diri
-├── routes/bookings.js   # endpoint booking studio
-├── models/User.js       # skema MongoDB (data Google + isi form)
-├── models/Booking.js    # skema MongoDB (booking + index anti double-booking)
-├── lib/booking.js       # fungsi bantu booking (tanggal, jam, slot)
-├── lib/midtrans.js      # API Snap, verifikasi tanda tangan, dan cek status transaksi
-├── config/booking.js    # pengaturan studio, harga, jam buka
-├── public/index.html    # halaman web untuk mencoba
-├── scripts/check-booking-concurrency.js  # uji anti double-booking di MongoDB-mu (npm run check:booking)
-├── .env.example         # contoh konfigurasi
+├── server.js                         # koneksi MongoDB dan mulai server
+├── app.js                            # middleware Express dan pemasangan route
+├── lib/
+│   ├── auth.js                        # JWT, login Google, dan pemeriksaan admin
+│   ├── booking.js                     # helper tanggal, jam, dan slot
+│   ├── midtrans.js                    # pembayaran Snap dan verifikasi status
+│   └── email.js                       # email konfirmasi pembayaran
+├── routes/
+│   ├── auth.js                        # POST /api/auth/google dan GET /api/me
+│   ├── profile.js                     # PUT /api/profile dan validasi profil
+│   ├── system.js                      # GET /api/config dan GET /api/health
+│   ├── bookings.js                    # endpoint booking pelanggan
+│   └── admin.js                       # endpoint dashboard admin
+├── models/                            # skema MongoDB User, Booking, dan perubahan jadwal
+├── config/booking.js                  # studio, harga, jam buka, dan batas booking
+├── public/
+│   ├── index.html                     # markup halaman pelanggan
+│   ├── css/app.css                    # gaya halaman pelanggan
+│   ├── js/app-core.js                 # state bersama, API, dan helper tampilan
+│   ├── js/app.js                      # navigasi tab
+│   ├── js/auth.js                     # login Google dan pemulihan sesi
+│   ├── js/profile.js                  # simpan data diri
+│   ├── js/booking.js                  # pilih studio/jam, pesan, dan refresh jadwal
+│   ├── js/my-bookings.js              # riwayat dan pembatalan booking
+│   ├── js/payments.js                 # checkout dan pemantauan pembayaran
+│   ├── js/schedule-changes.js         # pengajuan perubahan jadwal
+│   ├── admin.html / admin.js / admin.css  # dashboard admin
+├── scripts/check-booking-concurrency.js
+├── .env.example
 └── package.json
 ```
+
+Untuk mengubah satu fitur, mulai dari file yang sesuai di `public/js/` atau `routes/`. `public/index.html` memuat modul frontend tersebut; `app.js` memasang route backend. Helper lintas fitur ada di `public/js/app-core.js` dan `lib/auth.js`.
+
+Modul browser dimuat otomatis oleh `public/index.html` dan berbagi namespace `window.StudioApp`. Contohnya, jadwal dapat dimuat lewat `StudioApp.booking.loadSlots()`, riwayat lewat `StudioApp.bookings.loadMyBookings()`, dan dialog perubahan jadwal lewat `StudioApp.scheduleChanges.openChangeRequest(booking)`.
 
 ## Masalah umum
 
