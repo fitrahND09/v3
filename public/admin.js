@@ -1,0 +1,871 @@
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const TOKEN_KEY = 'google_login_demo_token';
+  const state = {
+    token: localStorage.getItem(TOKEN_KEY) || '',
+    admin: null,
+    config: null,
+    usersForCreate: null,
+    bookings: [],
+    bookingById: new Map(),
+    changeRequests: [],
+    changeRequestById: new Map(),
+    editingBooking: null,
+    reviewingChangeRequest: null,
+    bookingPage: 1,
+    changePage: 1,
+    userPage: 1,
+    userQuery: '',
+    googleClientId: '',
+    googleInitialized: false,
+    slotRequest: 0,
+  };
+
+  function setMessage(element, message, kind) {
+    if (!element) return;
+    element.textContent = message || '';
+    element.classList.remove('ok', 'info');
+    if (kind) element.classList.add(kind);
+  }
+
+  function storeToken(token) {
+    state.token = token || '';
+    if (state.token) localStorage.setItem(TOKEN_KEY, state.token);
+    else localStorage.removeItem(TOKEN_KEY);
+  }
+
+  async function api(path, options) {
+    const opts = options || {};
+    const headers = { Accept: 'application/json' };
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (opts.auth !== false && state.token) headers.Authorization = 'Bearer ' + state.token;
+
+    const response = await fetch(path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    });
+    let data = {};
+    try { data = await response.json(); } catch (err) { /* balasan kosong */ }
+    if (!response.ok) {
+      const error = new Error(data.error || 'Permintaan gagal. Coba lagi.');
+      error.status = response.status;
+      error.fields = data.fields || null;
+      throw error;
+    }
+    return data;
+  }
+
+  function showLogin(message, kind) {
+    $('view-dashboard').hidden = true;
+    $('view-login').hidden = false;
+    if (message) setMessage($('login-message'), message, kind || 'error');
+  }
+
+  function showPageMessage(message, kind) {
+    const element = $('page-message');
+    setMessage(element, message, kind);
+    if (message) {
+      window.clearTimeout(showPageMessage.timer);
+      showPageMessage.timer = window.setTimeout(() => setMessage(element, ''), 4500);
+    }
+  }
+
+  function displayDate(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '—';
+    const parts = iso.split('-').map(Number);
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('id-ID', {
+      day: 'numeric', month: 'short', year: 'numeric',
+    });
+  }
+
+  function displayDateTime(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    return date.toLocaleString('id-ID', {
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      timeZone: 'Asia/Jakarta',
+    });
+  }
+
+  function rupiah(value) {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency', currency: 'IDR', maximumFractionDigits: 0,
+    }).format(Number(value) || 0);
+  }
+
+  function statusLabel(status) {
+    const labels = {
+      confirmed: ['Terkonfirmasi', ''],
+      pending_payment: ['Menunggu bayar', 'warn'],
+      cancelled: ['Dibatalkan', 'off'],
+      expired: ['Kedaluwarsa', 'off'],
+    };
+    return labels[status] || [status || '—', 'off'];
+  }
+
+  function makeCell(text, className) {
+    const cell = document.createElement('td');
+    if (className) cell.className = className;
+    cell.textContent = text || '—';
+    return cell;
+  }
+
+  function makeUserCell(user) {
+    const cell = document.createElement('td');
+    const profile = user && user.profile || {};
+    const name = document.createElement('strong');
+    name.textContent = profile.nama || user && user.name || user && user.email || 'Pengguna';
+    cell.appendChild(name);
+    if (user && user.email && user.email !== name.textContent) {
+      const email = document.createElement('small');
+      email.textContent = user.email;
+      cell.appendChild(email);
+    }
+    return cell;
+  }
+
+  function makeStatusCell(status) {
+    const cell = document.createElement('td');
+    const [label, kind] = statusLabel(status);
+    const badge = document.createElement('span');
+    badge.className = 'badge' + (kind ? ' ' + kind : '');
+    badge.textContent = label;
+    cell.appendChild(badge);
+    return cell;
+  }
+
+  function makeBookingRow(booking, withActions) {
+    const row = document.createElement('tr');
+    row.appendChild(makeUserCell(booking.user));
+    row.appendChild(makeCell(booking.studioName));
+    const when = document.createElement('td');
+    const date = document.createElement('strong');
+    date.textContent = displayDate(booking.date);
+    const time = document.createElement('small');
+    time.textContent = booking.startTime + '–' + booking.endTime + ' WIB';
+    when.append(date, time);
+    row.appendChild(when);
+    const statusCell = makeStatusCell(booking.status);
+    if (booking.paymentIssue) {
+      const warning = document.createElement('small');
+      warning.className = 'payment-issue';
+      warning.textContent = ({
+        amount_mismatch: 'Nominal pembayaran perlu diperiksa',
+        paid_after_booking_expired: 'Pembayaran terlambat: tindak lanjuti/refund',
+        paid_after_booking_released: 'Pembayaran masuk setelah jadwal dilepas: periksa',
+        payment_reversed: 'Pembayaran dibalik: periksa booking',
+      })[booking.paymentIssue] || 'Pembayaran perlu ditindaklanjuti';
+      statusCell.appendChild(warning);
+    }
+    row.appendChild(statusCell);
+    row.appendChild(makeCell(rupiah(booking.amount)));
+
+    if (withActions) {
+      const actions = document.createElement('td');
+      const group = document.createElement('div');
+      group.className = 'booking-actions';
+      if (booking.active) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'button-mini';
+        edit.dataset.action = 'edit';
+        edit.dataset.id = booking.id;
+        edit.textContent = 'Ubah';
+        group.appendChild(edit);
+        if (!booking.paidAt) {
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'button-mini danger';
+          cancel.dataset.action = 'cancel';
+          cancel.dataset.id = booking.id;
+          cancel.textContent = 'Batalkan';
+          group.appendChild(cancel);
+        }
+      } else {
+        group.textContent = '—';
+      }
+      actions.appendChild(group);
+      row.appendChild(actions);
+    }
+    return row;
+  }
+
+  function renderBookingRows(rows, target, withActions) {
+    target.replaceChildren();
+    if (!rows.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.className = 'table-empty';
+      cell.colSpan = withActions ? 6 : 5;
+      cell.textContent = 'Belum ada data booking.';
+      row.appendChild(cell);
+      target.appendChild(row);
+      return;
+    }
+    rows.forEach((booking) => target.appendChild(makeBookingRow(booking, withActions)));
+  }
+
+  function updatePagination(labelId, previousId, nextId, page, pages, total) {
+    const safePages = Math.max(1, pages || 0);
+    $(labelId).textContent = 'Halaman ' + page + ' dari ' + safePages + ' · ' + total + ' data';
+    $(previousId).disabled = page <= 1;
+    $(nextId).disabled = page >= safePages;
+  }
+
+  async function loadSummary() {
+    const data = await api('/api/admin/summary');
+    const summary = data.summary;
+    $('stat-users').textContent = String(summary.users);
+    $('stat-bookings').textContent = String(summary.bookings);
+    $('stat-active').textContent = String(summary.activeBookings);
+    $('stat-today').textContent = String(summary.todayBookings);
+    $('stat-today-date').textContent = displayDate(summary.today) + ' · WIB';
+    const requestCount = $('change-request-count');
+    requestCount.textContent = String(summary.pendingChangeRequests || 0);
+    requestCount.hidden = !summary.pendingChangeRequests;
+  }
+
+  function bookingQuery(page) {
+    const params = new URLSearchParams({ page: String(page), limit: '25' });
+    const date = $('filter-booking-date').value;
+    const status = $('filter-booking-status').value;
+    if (date) params.set('date', date);
+    if (status) params.set('status', status);
+    return params.toString();
+  }
+
+  async function loadBookings(page) {
+    state.bookingPage = page || 1;
+    const data = await api('/api/admin/bookings?' + bookingQuery(state.bookingPage));
+    state.bookings = data.bookings;
+    state.bookingById = new Map(data.bookings.map((booking) => [booking.id, booking]));
+    renderBookingRows(data.bookings, $('booking-rows'), true);
+    updatePagination('bookings-page-label', 'bookings-prev', 'bookings-next',
+      data.pagination.page, data.pagination.pages, data.pagination.total);
+  }
+
+  async function loadRecentBookings() {
+    const data = await api('/api/admin/bookings?page=1&limit=5');
+    renderBookingRows(data.bookings, $('recent-booking-rows'), false);
+  }
+
+  async function loadUsers(page) {
+    state.userPage = page || 1;
+    const params = new URLSearchParams({ page: String(state.userPage), limit: '25' });
+    if (state.userQuery) params.set('q', state.userQuery);
+    const data = await api('/api/admin/users?' + params.toString());
+    const target = $('user-rows');
+    target.replaceChildren();
+    if (!data.users.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.className = 'table-empty';
+      cell.colSpan = 5;
+      cell.textContent = 'Pengguna tidak ditemukan.';
+      row.appendChild(cell);
+      target.appendChild(row);
+    } else {
+      data.users.forEach((user) => {
+        const row = document.createElement('tr');
+        const profile = user.profile || {};
+        row.appendChild(makeCell(profile.nama || user.name || '—'));
+        row.appendChild(makeCell(user.email));
+        row.appendChild(makeCell(profile.noHp));
+        row.appendChild(makeCell(profile.alamat, 'address-cell'));
+        row.appendChild(makeCell(displayDateTime(user.lastLoginAt)));
+        target.appendChild(row);
+      });
+    }
+    updatePagination('users-page-label', 'users-prev', 'users-next',
+      data.pagination.page, data.pagination.pages, data.pagination.total);
+    state.usersForCreate = null;
+  }
+
+  function scheduleLabel(schedule) {
+    if (!schedule) return '—';
+    return (schedule.studioName || 'Studio ' + schedule.studio) + ' · ' +
+      displayDate(schedule.date) + ' · ' + schedule.startTime + '–' + schedule.endTime;
+  }
+
+  function makeRequesterCell(requester) {
+    const cell = document.createElement('td');
+    cell.className = 'requester-cell';
+    const profile = requester && requester.profile || {};
+    const name = document.createElement('strong');
+    name.textContent = profile.nama || requester && requester.name || requester && requester.email || 'Pengguna';
+    const email = document.createElement('small');
+    email.textContent = requester && requester.email || '—';
+    cell.append(name, email);
+    if (profile.noHp) {
+      const phone = document.createElement('small');
+      phone.textContent = profile.noHp;
+      cell.appendChild(phone);
+    }
+    return cell;
+  }
+
+  function renderChangeRequests(requests) {
+    const target = $('change-request-rows');
+    target.replaceChildren();
+    state.changeRequests = requests;
+    state.changeRequestById = new Map(requests.map((request) => [request.id, request]));
+    if (!requests.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.className = 'table-empty';
+      cell.colSpan = 6;
+      cell.textContent = 'Tidak ada permintaan pada status ini.';
+      row.appendChild(cell);
+      target.appendChild(row);
+      return;
+    }
+
+    requests.forEach((request) => {
+      const row = document.createElement('tr');
+      row.appendChild(makeRequesterCell(request.requester));
+      row.appendChild(makeCell(scheduleLabel(request.current), 'change-schedule'));
+      row.appendChild(makeCell(scheduleLabel(request.requested), 'change-schedule'));
+      row.appendChild(makeCell(request.userNote || '—'));
+      row.appendChild(makeStatusCell(request.status));
+      const actionCell = document.createElement('td');
+      if (request.status === 'pending' && request.processing) {
+        const processing = document.createElement('span');
+        processing.className = 'request-status-processing';
+        processing.textContent = 'Sedang ditinjau';
+        actionCell.appendChild(processing);
+      } else if (request.status === 'pending') {
+        const review = document.createElement('button');
+        review.type = 'button';
+        review.className = 'button-mini';
+        review.dataset.action = 'review-change';
+        review.dataset.id = request.id;
+        review.textContent = 'Tinjau';
+        actionCell.appendChild(review);
+      } else {
+        actionCell.textContent = request.adminNote || '—';
+      }
+      row.appendChild(actionCell);
+      target.appendChild(row);
+    });
+  }
+
+  async function loadChangeRequests(page) {
+    state.changePage = page || 1;
+    const params = new URLSearchParams({
+      page: String(state.changePage),
+      limit: '25',
+      status: $('filter-change-status').value || 'pending',
+    });
+    const data = await api('/api/admin/schedule-change-requests?' + params.toString());
+    renderChangeRequests(data.requests);
+    updatePagination('changes-page-label', 'changes-prev', 'changes-next',
+      data.pagination.page, data.pagination.pages, data.pagination.total);
+  }
+
+  function populateReviewFields(request) {
+    const studioSelect = $('review-studio');
+    studioSelect.replaceChildren();
+    state.config.studios.forEach((studio) => {
+      const option = document.createElement('option');
+      option.value = String(studio.id);
+      option.textContent = studio.name;
+      studioSelect.appendChild(option);
+    });
+    studioSelect.value = String(request.requested.studio);
+
+    const timeSelect = $('review-time');
+    timeSelect.replaceChildren();
+    state.config.slots.forEach((slot) => {
+      const option = document.createElement('option');
+      option.value = slot.start;
+      option.textContent = slot.start + '–' + slot.end;
+      timeSelect.appendChild(option);
+    });
+    timeSelect.value = request.requested.startTime;
+    $('review-date').min = state.config.today;
+    $('review-date').max = state.config.maxDate;
+    $('review-date').value = request.requested.date < state.config.today
+      ? state.config.today
+      : request.requested.date;
+  }
+
+  async function openChangeReview(request) {
+    state.reviewingChangeRequest = request;
+    const requester = request.requester || {};
+    const profile = requester.profile || {};
+    $('review-requester').textContent = profile.nama || requester.name || requester.email || 'Pengguna';
+    $('review-requester-contact').textContent = [
+      requester.email || '',
+      profile.noHp || '',
+    ].filter(Boolean).join(' · ');
+    $('review-current-schedule').textContent = scheduleLabel(request.current);
+    $('review-requested-schedule').textContent = scheduleLabel(request.requested);
+    $('review-user-note').textContent = request.userNote || 'Pengguna tidak menambahkan catatan.';
+    $('review-admin-note').value = '';
+    setMessage($('change-review-message'), '');
+    populateReviewFields(request);
+    $('change-review-approve').disabled = false;
+    $('change-review-reject').disabled = false;
+    $('change-review-dialog').showModal();
+  }
+
+  function closeChangeReview() {
+    if ($('change-review-dialog').open) $('change-review-dialog').close();
+    state.reviewingChangeRequest = null;
+  }
+
+  async function refreshAfterChangeDecision(message) {
+    closeChangeReview();
+    showPageMessage(message, 'ok');
+    await Promise.all([
+      loadChangeRequests(state.changePage),
+      loadSummary(),
+      loadBookings(1),
+      loadRecentBookings(),
+    ]);
+  }
+
+  async function rejectChangeRequest() {
+    const request = state.reviewingChangeRequest;
+    if (!request) return;
+    const reject = $('change-review-reject');
+    reject.disabled = true;
+    try {
+      await api('/api/admin/schedule-change-requests/' + encodeURIComponent(request.id), {
+        method: 'PUT',
+        body: { action: 'reject', adminNote: $('review-admin-note').value },
+      });
+      await refreshAfterChangeDecision('Permintaan perubahan ditolak.');
+    } catch (error) {
+      setMessage($('change-review-message'), error.message);
+    } finally {
+      reject.disabled = false;
+    }
+  }
+
+  async function approveChangeRequest(event) {
+    event.preventDefault();
+    const request = state.reviewingChangeRequest;
+    if (!request) return;
+    const approve = $('change-review-approve');
+    approve.disabled = true;
+    try {
+      await api('/api/admin/schedule-change-requests/' + encodeURIComponent(request.id), {
+        method: 'PUT',
+        body: {
+          action: 'approve',
+          studio: Number($('review-studio').value),
+          date: $('review-date').value,
+          startTime: $('review-time').value,
+          adminNote: $('review-admin-note').value,
+        },
+      });
+      await refreshAfterChangeDecision('Jadwal booking berhasil diubah dan disetujui.');
+    } catch (error) {
+      const detail = error.fields ? Object.values(error.fields).join(' ') : error.message;
+      setMessage($('change-review-message'), detail);
+    } finally {
+      approve.disabled = false;
+    }
+  }
+
+  function onChangeRequestTableClick(event) {
+    const button = event.target.closest('button[data-action="review-change"]');
+    if (!button) return;
+    const request = state.changeRequestById.get(button.dataset.id);
+    if (request) openChangeReview(request);
+  }
+
+  function showPanel(name) {
+    ['overview', 'bookings', 'change-requests', 'users'].forEach((panel) => {
+      $('panel-' + panel).hidden = panel !== name;
+    });
+    document.querySelectorAll('.nav-button').forEach((button) => {
+      const active = button.dataset.panel === name;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    if (name === 'bookings') loadBookings(1).catch(showRequestError);
+    if (name === 'change-requests') loadChangeRequests(1).catch(showRequestError);
+    if (name === 'users') loadUsers(1).catch(showRequestError);
+  }
+
+  function showRequestError(error) {
+    if (error && error.status === 401) {
+      storeToken('');
+      showLogin('Sesi login berakhir. Silakan masuk kembali.');
+      return;
+    }
+    showPageMessage(error && error.message || 'Data tidak dapat dimuat.');
+  }
+
+  async function loadUserOptions() {
+    if (state.usersForCreate) return state.usersForCreate;
+    const data = await api('/api/admin/users?page=1&limit=100');
+    state.usersForCreate = data.users;
+    return state.usersForCreate;
+  }
+
+  function populateStudios() {
+    const select = $('booking-studio');
+    const current = select.value;
+    select.replaceChildren();
+    (state.config.studios || []).forEach((studio) => {
+      const option = document.createElement('option');
+      option.value = String(studio.id);
+      option.textContent = studio.name;
+      select.appendChild(option);
+    });
+    if (current) select.value = current;
+  }
+
+  async function updateTimeOptions() {
+    const serial = ++state.slotRequest;
+    const select = $('booking-time');
+    const studio = $('booking-studio').value;
+    const date = $('booking-date').value;
+    select.replaceChildren();
+    const prompt = document.createElement('option');
+    prompt.value = '';
+    prompt.textContent = 'Memuat jam tersedia...';
+    select.appendChild(prompt);
+    if (!studio || !date || $('booking-status').value === 'cancelled') {
+      prompt.textContent = 'Pilih tanggal dan studio';
+      return;
+    }
+
+    try {
+      const data = await api('/api/studios/' + encodeURIComponent(studio) +
+        '/availability?date=' + encodeURIComponent(date));
+      if (serial !== state.slotRequest) return;
+      const options = data.slots.filter((slot) => slot.available);
+      const current = state.editingBooking;
+      if (current && current.studio === Number(studio) && current.date === date &&
+          !options.some((slot) => slot.start === current.startTime)) {
+        options.push({ start: current.startTime, end: current.endTime, available: true });
+        options.sort((a, b) => a.start.localeCompare(b.start));
+      }
+      select.replaceChildren();
+      const first = document.createElement('option');
+      first.value = '';
+      first.textContent = options.length ? 'Pilih jam mulai' : 'Tidak ada jam tersedia';
+      select.appendChild(first);
+      options.forEach((slot) => {
+        const option = document.createElement('option');
+        option.value = slot.start;
+        option.textContent = slot.start + '–' + slot.end;
+        select.appendChild(option);
+      });
+      if (current && current.studio === Number(studio) && current.date === date) {
+        select.value = current.startTime;
+      }
+    } catch (error) {
+      if (serial !== state.slotRequest) return;
+      select.replaceChildren();
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = error.message || 'Jam tidak dapat dimuat';
+      select.appendChild(option);
+    }
+  }
+
+  function syncScheduleFields() {
+    const disabled = $('booking-status').value === 'cancelled';
+    ['booking-studio', 'booking-date', 'booking-time'].forEach((id) => { $(id).disabled = disabled; });
+  }
+
+  function fillUserOptions(users) {
+    const select = $('booking-user');
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = users.length ? 'Pilih pengguna' : 'Belum ada pengguna';
+    select.appendChild(placeholder);
+    users.forEach((user) => {
+      const option = document.createElement('option');
+      option.value = user.id;
+      option.textContent = (user.profile && user.profile.nama || user.name || user.email) +
+        ' · ' + user.email;
+      select.appendChild(option);
+    });
+  }
+
+  async function openCreateDialog() {
+    state.editingBooking = null;
+    $('booking-form').reset();
+    $('booking-user').disabled = false;
+    $('dialog-title').textContent = 'Booking baru';
+    $('dialog-save').textContent = 'Simpan booking';
+    $('booking-user-wrap').hidden = false;
+    $('booking-status').closest('label').hidden = true;
+    $('booking-date').min = state.config.today;
+    $('booking-date').max = state.config.maxDate;
+    $('booking-date').value = state.config.today;
+    populateStudios();
+    setMessage($('dialog-message'), '');
+    $('dialog-hint').textContent = 'Booking yang dibuat admin langsung berstatus terkonfirmasi.';
+    syncScheduleFields();
+    try {
+      const users = await loadUserOptions();
+      fillUserOptions(users);
+      $('booking-dialog').showModal();
+      await updateTimeOptions();
+    } catch (error) {
+      showPageMessage(error.message);
+    }
+  }
+
+  async function openEditDialog(booking) {
+    state.editingBooking = booking;
+    $('booking-form').reset();
+    $('booking-user').disabled = true;
+    $('dialog-title').textContent = 'Ubah booking';
+    $('dialog-save').textContent = 'Simpan perubahan';
+    $('booking-user-wrap').hidden = true;
+    $('booking-status').closest('label').hidden = false;
+    $('booking-status').value = booking.status === 'cancelled' ? 'cancelled' : 'confirmed';
+    $('booking-date').min = state.config.today;
+    $('booking-date').max = state.config.maxDate;
+    populateStudios();
+    $('booking-studio').value = String(booking.studio);
+    $('booking-date').value = booking.date;
+    $('booking-time').value = booking.startTime;
+    setMessage($('dialog-message'), '');
+    $('dialog-hint').textContent = booking.status === 'pending_payment'
+      ? 'Menyimpan booking menunggu pembayaran akan mengubahnya menjadi terkonfirmasi.'
+      : 'Perubahan jadwal akan diperiksa agar tidak bentrok dengan booking aktif lain.';
+    syncScheduleFields();
+    $('booking-dialog').showModal();
+    await updateTimeOptions();
+  }
+
+  function closeDialog() {
+    if ($('booking-dialog').open) $('booking-dialog').close();
+    state.editingBooking = null;
+  }
+
+  async function submitBooking(event) {
+    event.preventDefault();
+    setMessage($('dialog-message'), '');
+    const button = $('dialog-save');
+    button.disabled = true;
+    const body = {
+      studio: Number($('booking-studio').value),
+      date: $('booking-date').value,
+      startTime: $('booking-time').value,
+    };
+    const editing = state.editingBooking;
+    if (editing) body.status = $('booking-status').value;
+    else body.userId = $('booking-user').value;
+
+    try {
+      if (editing) {
+        await api('/api/admin/bookings/' + encodeURIComponent(editing.id), { method: 'PUT', body });
+        showPageMessage('Perubahan booking tersimpan.', 'ok');
+      } else {
+        await api('/api/admin/bookings', { method: 'POST', body });
+        showPageMessage('Booking berhasil dibuat.', 'ok');
+      }
+      closeDialog();
+      await Promise.all([loadBookings(1), loadRecentBookings(), loadSummary()]);
+    } catch (error) {
+      if (error.status === 401) {
+        closeDialog();
+        showRequestError(error);
+      } else {
+        const detail = error.fields ? Object.values(error.fields).join(' ') : error.message;
+        setMessage($('dialog-message'), detail);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function cancelBooking(id) {
+    const booking = state.bookingById.get(id);
+    if (!booking) return;
+    const userName = booking.user && (booking.user.profile && booking.user.profile.nama || booking.user.email);
+    const confirmed = window.confirm('Batalkan booking ' + (userName || '') + ', ' +
+      displayDate(booking.date) + ' pukul ' + booking.startTime + '? Jadwal akan dilepas.');
+    if (!confirmed) return;
+    try {
+      await api('/api/admin/bookings/' + encodeURIComponent(id), { method: 'DELETE' });
+      showPageMessage('Booking dibatalkan dan jadwal dilepas.', 'ok');
+      await Promise.all([loadBookings(state.bookingPage), loadRecentBookings(), loadSummary()]);
+    } catch (error) {
+      showPageMessage(error.message);
+    }
+  }
+
+  function onBookingTableClick(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const booking = state.bookingById.get(button.dataset.id);
+    if (!booking) return;
+    if (button.dataset.action === 'edit') openEditDialog(booking).catch(showRequestError);
+    if (button.dataset.action === 'cancel') cancelBooking(booking.id);
+  }
+
+  function setAdminIdentity(admin) {
+    const name = admin.name || admin.email || 'Admin';
+    $('admin-name').textContent = name;
+    const avatar = $('admin-avatar');
+    if (admin.picture) {
+      const image = document.createElement('img');
+      image.src = admin.picture;
+      image.alt = '';
+      avatar.replaceChildren(image);
+    } else {
+      avatar.textContent = name.slice(0, 1).toUpperCase();
+    }
+  }
+
+  async function activateDashboard() {
+    if (!state.token) return showLogin();
+    try {
+      const data = await api('/api/admin/me');
+      state.admin = data.admin;
+      setAdminIdentity(data.admin);
+      $('view-login').hidden = true;
+      $('view-dashboard').hidden = false;
+      if (!state.config) state.config = await api('/api/studios', { auth: false });
+      await Promise.all([loadSummary(), loadBookings(1), loadRecentBookings(), loadUsers(1), loadChangeRequests(1)]);
+    } catch (error) {
+      if (error.status === 401) storeToken('');
+      showLogin(error.message || 'Tidak dapat membuka dashboard admin.');
+    }
+  }
+
+  async function onGoogleCredential(response) {
+    setMessage($('login-message'), 'Memverifikasi akun Google...', 'info');
+    try {
+      const data = await api('/api/auth/google', {
+        method: 'POST',
+        auth: false,
+        body: { credential: response.credential },
+      });
+      storeToken(data.token);
+      await activateDashboard();
+    } catch (error) {
+      showLogin(error.message);
+    }
+  }
+
+  function initializeGoogle(attempt) {
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      if (!state.googleInitialized) {
+        window.google.accounts.id.initialize({
+          client_id: state.googleClientId,
+          callback: onGoogleCredential,
+        });
+        window.google.accounts.id.renderButton($('google-button'), {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'signin_with',
+          logo_alignment: 'left',
+          width: '320',
+        });
+        state.googleInitialized = true;
+      }
+      return;
+    }
+    if (attempt >= 40) {
+      setMessage($('login-message'), 'Tombol Google tidak dapat dimuat. Periksa koneksi internet.');
+      return;
+    }
+    window.setTimeout(() => initializeGoogle(attempt + 1), 250);
+  }
+
+  async function boot() {
+    try {
+      const config = await api('/api/config', { auth: false });
+      state.googleClientId = config.googleClientId || '';
+      if (!state.googleClientId) {
+        setMessage($('login-message'), 'GOOGLE_CLIENT_ID belum diisi di .env.');
+      } else {
+        initializeGoogle(0);
+      }
+      state.config = await api('/api/studios', { auth: false });
+      if (state.token) await activateDashboard();
+    } catch (error) {
+      showLogin(error.message || 'Server tidak dapat dihubungi.');
+    }
+  }
+
+  document.querySelectorAll('.nav-button').forEach((button) => {
+    button.addEventListener('click', () => showPanel(button.dataset.panel));
+  });
+  document.querySelectorAll('[data-go-panel]').forEach((button) => {
+    button.addEventListener('click', () => showPanel(button.dataset.goPanel));
+  });
+  document.querySelectorAll('[data-open-create]').forEach((button) => {
+    button.addEventListener('click', () => openCreateDialog());
+  });
+  $('booking-filter-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadBookings(1).catch(showRequestError);
+  });
+  $('clear-booking-filter').addEventListener('click', () => {
+    $('filter-booking-date').value = '';
+    $('filter-booking-status').value = '';
+    loadBookings(1).catch(showRequestError);
+  });
+  $('user-search-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    state.userQuery = $('user-search').value.trim();
+    loadUsers(1).catch(showRequestError);
+  });
+  $('clear-user-search').addEventListener('click', () => {
+    $('user-search').value = '';
+    state.userQuery = '';
+    loadUsers(1).catch(showRequestError);
+  });
+  $('bookings-prev').addEventListener('click', () => loadBookings(state.bookingPage - 1).catch(showRequestError));
+  $('bookings-next').addEventListener('click', () => loadBookings(state.bookingPage + 1).catch(showRequestError));
+  $('users-prev').addEventListener('click', () => loadUsers(state.userPage - 1).catch(showRequestError));
+  $('users-next').addEventListener('click', () => loadUsers(state.userPage + 1).catch(showRequestError));
+  $('change-filter-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadChangeRequests(1).catch(showRequestError);
+  });
+  $('changes-prev').addEventListener('click', () => loadChangeRequests(state.changePage - 1).catch(showRequestError));
+  $('changes-next').addEventListener('click', () => loadChangeRequests(state.changePage + 1).catch(showRequestError));
+  $('booking-rows').addEventListener('click', onBookingTableClick);
+  $('change-request-rows').addEventListener('click', onChangeRequestTableClick);
+  $('booking-studio').addEventListener('change', updateTimeOptions);
+  $('booking-date').addEventListener('change', updateTimeOptions);
+  $('booking-status').addEventListener('change', () => {
+    syncScheduleFields();
+    updateTimeOptions();
+  });
+  $('booking-form').addEventListener('submit', submitBooking);
+  $('change-review-form').addEventListener('submit', approveChangeRequest);
+  $('change-review-reject').addEventListener('click', rejectChangeRequest);
+  $('change-review-close').addEventListener('click', closeChangeReview);
+  $('change-review-cancel').addEventListener('click', closeChangeReview);
+  $('change-review-dialog').addEventListener('click', (event) => {
+    if (event.target === $('change-review-dialog')) closeChangeReview();
+  });
+  $('dialog-close').addEventListener('click', closeDialog);
+  $('dialog-cancel').addEventListener('click', closeDialog);
+  $('booking-dialog').addEventListener('click', (event) => {
+    if (event.target === $('booking-dialog')) closeDialog();
+  });
+  $('button-logout').addEventListener('click', () => {
+    storeToken('');
+    state.admin = null;
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
+    showLogin('Kamu sudah keluar.', 'info');
+  });
+
+  window.addEventListener('load', boot);
+})();

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f2">
+  <title>Dashboard Admin · Studio</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <section class="login-view" id="view-login">
+    <div class="login-card">
+      <a class="brand" href="/" aria-label="Kembali ke halaman booking">
+        <span class="brand-mark">S</span>
+        <span>studio<span class="brand-light">space</span></span>
+      </a>
+      <p class="eyebrow">AREA TERBATAS</p>
+      <h1>Dashboard admin</h1>
+      <p class="muted">Masuk dengan akun Google yang emailnya sudah tercantum di <code>ADMIN_EMAILS</code>.</p>
+      <div id="google-button" class="google-button"></div>
+      <p class="message" id="login-message" role="status" aria-live="polite"></p>
+      <a class="back-link" href="/">Kembali ke halaman booking</a>
+    </div>
+  </section>
+
+  <div class="app-view" id="view-dashboard" hidden>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Halaman booking pengguna">
+        <span class="brand-mark">S</span>
+        <span>studio<span class="brand-light">space</span></span>
+      </a>
+      <div class="topbar-user">
+        <span class="user-avatar" id="admin-avatar">A</span>
+        <span class="admin-name" id="admin-name">Admin</span>
+        <button type="button" class="button button-quiet" id="button-logout">Keluar</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <p class="sidebar-label">MENU UTAMA</p>
+        <nav aria-label="Navigasi dashboard">
+          <button type="button" class="nav-button active" data-panel="overview" aria-current="page">
+            <span class="nav-icon">▦</span> Ringkasan
+          </button>
+          <button type="button" class="nav-button" data-panel="bookings">
+            <span class="nav-icon">▣</span> Jadwal booking
+          </button>
+          <button type="button" class="nav-button" data-panel="change-requests">
+            <span class="nav-icon">↻</span> Permintaan perubahan
+            <span class="nav-count" id="change-request-count" hidden>0</span>
+          </button>
+          <button type="button" class="nav-button" data-panel="users">
+            <span class="nav-icon">◎</span> Pengguna
+          </button>
+        </nav>
+        <div class="sidebar-note">
+          <span class="status-dot"></span>
+          <span>Data tersimpan di MongoDB</span>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <section class="panel" id="panel-overview">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">RUANG KENDALI</p>
+              <h1>Ringkasan</h1>
+              <p class="muted">Pantau booking dan aktivitas pengguna studio.</p>
+            </div>
+            <button type="button" class="button button-primary" data-open-create>+ Booking baru</button>
+          </div>
+
+          <div class="stat-grid">
+            <article class="stat-card"><span>Total pengguna</span><strong id="stat-users">—</strong><small>Akun terdaftar</small></article>
+            <article class="stat-card"><span>Total booking</span><strong id="stat-bookings">—</strong><small>Termasuk riwayat</small></article>
+            <article class="stat-card"><span>Booking mendatang</span><strong id="stat-active">—</strong><small>Jadwal aktif</small></article>
+            <article class="stat-card"><span>Jadwal hari ini</span><strong id="stat-today">—</strong><small id="stat-today-date">WIB</small></article>
+          </div>
+
+          <article class="card">
+            <div class="card-heading">
+              <div><h2>Jadwal terbaru</h2><p class="muted">Booking terbaru yang tercatat.</p></div>
+              <button type="button" class="button button-quiet" data-go-panel="bookings">Lihat semua</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Pengguna</th><th>Studio</th><th>Tanggal &amp; jam</th><th>Status</th><th>Harga</th></tr></thead>
+                <tbody id="recent-booking-rows"><tr><td colspan="5" class="table-empty">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section class="panel" id="panel-bookings" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">OPERASIONAL</p>
+              <h1>Jadwal booking</h1>
+              <p class="muted">Buat, ubah jadwal, atau batalkan booking.</p>
+            </div>
+            <button type="button" class="button button-primary" data-open-create>+ Booking baru</button>
+          </div>
+          <form class="filter-bar" id="booking-filter-form">
+            <label class="filter-field">Tanggal
+              <input type="date" id="filter-booking-date">
+            </label>
+            <label class="filter-field">Status
+              <select id="filter-booking-status">
+                <option value="">Semua status</option>
+                <option value="confirmed">Terkonfirmasi</option>
+                <option value="pending_payment">Menunggu pembayaran</option>
+                <option value="cancelled">Dibatalkan</option>
+                <option value="expired">Kedaluwarsa</option>
+              </select>
+            </label>
+            <button class="button button-secondary" type="submit">Terapkan filter</button>
+            <button class="button button-quiet" type="button" id="clear-booking-filter">Reset</button>
+          </form>
+          <article class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Pengguna</th><th>Studio</th><th>Tanggal &amp; jam</th><th>Status</th><th>Harga</th><th>Aksi</th></tr></thead>
+                <tbody id="booking-rows"><tr><td colspan="6" class="table-empty">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <span id="bookings-page-label">—</span>
+              <div><button type="button" class="button button-quiet" id="bookings-prev">Sebelumnya</button><button type="button" class="button button-quiet" id="bookings-next">Berikutnya</button></div>
+            </div>
+          </article>
+        </section>
+
+        <section class="panel" id="panel-change-requests" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">TINJAUAN ADMIN</p>
+              <h1>Permintaan perubahan</h1>
+              <p class="muted">Lihat pemohon, jadwal lama, dan jadwal yang diminta.</p>
+            </div>
+          </div>
+          <form class="filter-bar" id="change-filter-form">
+            <label class="filter-field">Status
+              <select id="filter-change-status">
+                <option value="pending">Menunggu keputusan</option>
+                <option value="approved">Disetujui</option>
+                <option value="rejected">Ditolak</option>
+                <option value="withdrawn">Ditutup</option>
+                <option value="all">Semua status</option>
+              </select>
+            </label>
+            <button class="button button-secondary" type="submit">Terapkan filter</button>
+          </form>
+          <article class="card">
+            <div class="table-wrap">
+              <table class="change-table">
+                <thead><tr><th>Pemohon</th><th>Booking saat ini</th><th>Jadwal diminta</th><th>Catatan pengguna</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody id="change-request-rows"><tr><td colspan="6" class="table-empty">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <span id="changes-page-label">—</span>
+              <div><button type="button" class="button button-quiet" id="changes-prev">Sebelumnya</button><button type="button" class="button button-quiet" id="changes-next">Berikutnya</button></div>
+            </div>
+          </article>
+        </section>
+
+        <section class="panel" id="panel-users" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">AKUN</p>
+              <h1>Data pengguna</h1>
+              <p class="muted">Data profil berasal dari akun Google dan formulir pengguna.</p>
+            </div>
+          </div>
+          <form class="filter-bar" id="user-search-form">
+            <label class="filter-field search-field">Cari pengguna
+              <input type="search" id="user-search" placeholder="Nama, email, nomor HP, atau alamat">
+            </label>
+            <button class="button button-secondary" type="submit">Cari</button>
+            <button class="button button-quiet" type="button" id="clear-user-search">Reset</button>
+          </form>
+          <article class="card">
+            <div class="table-wrap">
+              <table class="user-table">
+                <thead><tr><th>Nama</th><th>Email</th><th>No. HP</th><th>Alamat</th><th>Login terakhir</th></tr></thead>
+                <tbody id="user-rows"><tr><td colspan="5" class="table-empty">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <span id="users-page-label">—</span>
+              <div><button type="button" class="button button-quiet" id="users-prev">Sebelumnya</button><button type="button" class="button button-quiet" id="users-next">Berikutnya</button></div>
+            </div>
+          </article>
+        </section>
+        <p class="message toast" id="page-message" role="status" aria-live="polite"></p>
+      </main>
+    </div>
+  </div>
+
+  <dialog class="booking-dialog" id="booking-dialog">
+    <form id="booking-form">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">KELOLA JADWAL</p><h2 id="dialog-title">Booking baru</h2></div>
+        <button type="button" class="icon-button" id="dialog-close" aria-label="Tutup">×</button>
+      </div>
+      <label id="booking-user-wrap">Pengguna
+        <select id="booking-user" required><option value="">Pilih pengguna</option></select>
+      </label>
+      <div class="form-row">
+        <label>Studio
+          <select id="booking-studio" required></select>
+        </label>
+        <label>Status
+          <select id="booking-status">
+            <option value="confirmed">Terkonfirmasi</option>
+            <option value="cancelled">Dibatalkan</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label>Tanggal
+          <input id="booking-date" type="date" required>
+        </label>
+        <label>Jam mulai
+          <select id="booking-time" required><option value="">Pilih tanggal dan studio</option></select>
+        </label>
+      </div>
+      <p class="form-hint" id="dialog-hint">Booking yang dibuat admin langsung berstatus terkonfirmasi.</p>
+      <p class="message dialog-message" id="dialog-message" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button button-quiet" id="dialog-cancel">Tutup</button>
+        <button type="submit" class="button button-primary" id="dialog-save">Simpan booking</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="booking-dialog request-dialog" id="change-review-dialog">
+    <form id="change-review-form">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">PERMINTAAN JADWAL</p><h2>Tinjau permintaan</h2></div>
+        <button type="button" class="icon-button" id="change-review-close" aria-label="Tutup">×</button>
+      </div>
+      <div class="request-summary">
+        <strong id="review-requester">—</strong>
+        <small id="review-requester-contact">—</small>
+        <div><span>Booking saat ini</span><strong id="review-current-schedule">—</strong></div>
+        <div><span>Jadwal yang diminta</span><strong id="review-requested-schedule">—</strong></div>
+        <p id="review-user-note">—</p>
+      </div>
+      <p class="form-hint">Pilih jadwal yang akan diterapkan. Kamu boleh menyetujui jadwal yang diminta atau menawarkan jadwal lain.</p>
+      <div class="form-row">
+        <label>Studio
+          <select id="review-studio" required></select>
+        </label>
+        <label>Tanggal
+          <input id="review-date" type="date" required>
+        </label>
+      </div>
+      <label>Jam mulai
+        <select id="review-time" required></select>
+      </label>
+      <label>Catatan admin (opsional)
+        <textarea id="review-admin-note" rows="3" maxlength="500" placeholder="Catatan untuk pemohon"></textarea>
+      </label>
+      <p class="message dialog-message" id="change-review-message" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button button-quiet" id="change-review-reject">Tolak permintaan</button>
+        <button type="button" class="button button-quiet" id="change-review-cancel">Tutup</button>
+        <button type="submit" class="button button-primary" id="change-review-approve">Terapkan &amp; setujui</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
