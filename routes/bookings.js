@@ -34,6 +34,7 @@ async function sendPaymentConfirmationEmail(bookingId) {
       await customerEmail.sendPaymentConfirmation({
         to: user.email,
         customerName: profile.nama || user.googleName || 'Pelanggan',
+        shootTypeName: booking.shootTypeName || (B.getShootType(booking.shootTypeId) || {}).name || '-',
         studioName: (B.getStudio(booking.studio) || {}).name || 'Studio ' + booking.studio,
         date: booking.date,
         startTime: booking.startTime,
