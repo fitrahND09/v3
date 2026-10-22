@@ -55,9 +55,9 @@
         }
       }
 
-      function showPaymentFallback(url) {
+      function showPaymentFallback(url, messageElement = $('mybookings-msg')) {
         if (!validSnapRedirectUrl(url)) return;
-        const message = $('mybookings-msg');
+        const message = messageElement;
         message.className = 'msg';
         message.replaceChildren(document.createTextNode('Jika dialog pembayaran tidak muncul, '));
         const link = document.createElement('a');
@@ -68,7 +68,7 @@
         message.append(link, document.createTextNode('.'));
       }
 
-      function watchPaymentStatus(booking, epoch, keepPolling = true, paymentType = 'initial') {
+      function watchPaymentStatus(booking, epoch, keepPolling = true, paymentType = 'initial', messageElement = $('mybookings-msg')) {
         if (!booking || !booking.id) return;
         const watcherKey = booking.id + ':' + paymentType;
         const existing = paymentStatusWatchers.get(watcherKey);
@@ -94,7 +94,7 @@
             if (epoch !== bk.epoch) return stop();
             if (result.confirmed) {
               stop();
-              setMsg($('mybookings-msg'), paymentType === 'balance'
+              setMsg(messageElement, paymentType === 'balance'
                 ? 'Pelunasan berhasil. Booking sekarang lunas.'
                 : 'Pembayaran terkonfirmasi. Booking sekarang terpesan.', 'ok');
               await App.bookings.loadMyBookings({ silent: true });
@@ -102,19 +102,19 @@
             }
             if (result.paid) {
               stop();
-              setMsg($('mybookings-msg'), result.message || 'Pembayaran diterima, tetapi booking perlu ditindaklanjuti admin.', 'error');
+              setMsg(messageElement, result.message || 'Pembayaran diterima, tetapi booking perlu ditindaklanjuti admin.', 'error');
               await App.bookings.loadMyBookings({ silent: true });
               return;
             }
           } catch (err) {
             if (err.status === 401) {
               stop();
-              App.bookingError(err, $('mybookings-msg'));
+              App.bookingError(err, messageElement);
               return;
             }
             if (err.status === 409) {
               stop();
-              App.bookingError(err, $('mybookings-msg'));
+              App.bookingError(err, messageElement);
               return;
             }
           }
@@ -129,11 +129,11 @@
         check();
       }
 
-      async function startPayment(booking, button, paymentType = 'initial') {
+      async function startPayment(booking, button, paymentType = 'initial', messageElement = $('mybookings-msg')) {
         const epoch = bk.epoch;
         button.disabled = true;
         button.textContent = 'Membuat sesi pembayaran...';
-        setMsg($('mybookings-msg'), '');
+        setMsg(messageElement, '');
         try {
           const payment = await api('/api/bookings/' + booking.id +
             (paymentType === 'balance' ? '/balance-payment' : '/payment'), {
@@ -163,30 +163,30 @@
           window.snap.pay(payment.token, {
             onSuccess: () => {
               if (epoch !== bk.epoch) return;
-              setMsg($('mybookings-msg'), 'Memastikan pembayaran ke Midtrans...', '');
-              watchPaymentStatus(paymentBooking, epoch, true, paymentType);
+              setMsg(messageElement, 'Memastikan pembayaran ke Midtrans...', '');
+              watchPaymentStatus(paymentBooking, epoch, true, paymentType, messageElement);
             },
             onPending: () => {
               if (epoch !== bk.epoch) return;
-              setMsg($('mybookings-msg'), 'Pembayaran masih menunggu. Selesaikan instruksi pembayaran dari Midtrans.', '');
-              watchPaymentStatus(paymentBooking, epoch, true, paymentType);
+              setMsg(messageElement, 'Pembayaran masih menunggu. Selesaikan instruksi pembayaran dari Midtrans.', '');
+              watchPaymentStatus(paymentBooking, epoch, true, paymentType, messageElement);
             },
             onError: () => {
               if (epoch !== bk.epoch) return;
-              setMsg($('mybookings-msg'), 'Pembayaran belum berhasil. Periksa statusnya atau coba lagi.', 'error');
+              setMsg(messageElement, 'Pembayaran belum berhasil. Periksa statusnya atau coba lagi dari keranjang.', 'error');
               App.bookings.loadMyBookings({ silent: true });
             },
             onClose: () => {
               if (epoch === bk.epoch) {
-                watchPaymentStatus(paymentBooking, epoch, true, paymentType);
+                watchPaymentStatus(paymentBooking, epoch, true, paymentType, messageElement);
                 App.bookings.loadMyBookings({ silent: true });
               }
             },
           });
-          showPaymentFallback(payment.redirectUrl);
+          showPaymentFallback(payment.redirectUrl, messageElement);
         } catch (err) {
           if (epoch === bk.epoch) {
-            App.bookingError(err, $('mybookings-msg'));
+            App.bookingError(err, messageElement);
             await App.bookings.loadMyBookings({ silent: true });
           }
         } finally {

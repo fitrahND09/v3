@@ -287,6 +287,41 @@
       </button>
     </dialog>
 
+    <dialog class="payment-dialog" id="payment-dialog" aria-labelledby="payment-heading" aria-describedby="payment-copy">
+      <div class="cart-dialog-header">
+        <div>
+          <p class="eyebrow">Pembayaran booking</p>
+          <h2 id="payment-heading">Jadwal berhasil dipesan</h2>
+        </div>
+        <button
+          type="button"
+          id="payment-close"
+          class="icon-close"
+          aria-label="Tutup pembayaran"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <p id="payment-copy" class="muted">Jadwalmu sudah ditahan. Bayar sekarang atau lanjutkan pembayaran dari keranjang.</p>
+      <div class="payment-summary">
+        <strong id="payment-title"></strong>
+        <span id="payment-detail" class="muted small"></span>
+        <div class="payment-total">
+          <span>Yang dibayar sekarang</span>
+          <strong id="payment-amount"></strong>
+        </div>
+        <p id="payment-expires" class="muted small"></p>
+      </div>
+      <p id="payment-dialog-msg" class="msg" role="status"></p>
+      <div class="payment-dialog-actions">
+        <button type="button" id="payment-now" class="payment-now">
+          Bayar sekarang
+        </button>
+      </div>
+    </dialog>
+
     <dialog class="change-dialog" id="change-request-dialog">
       <form id="change-request-form">
         <h2>Ajukan perubahan jadwal</h2>

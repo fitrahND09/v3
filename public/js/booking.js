@@ -2,6 +2,44 @@
   'use strict';
   const App = window.StudioApp;
   const { $, bk, setMsg, api, rupiah, tanggalIndo, tokenStore } = App;
+      let pendingPaymentBooking = null;
+
+      function showPaymentDialog(booking) {
+        if (!booking || booking.status !== 'pending_payment') return;
+        pendingPaymentBooking = booking;
+        $('payment-title').textContent = (booking.shootTypeName || 'Paket pemotretan') + ' · ' + booking.studioName;
+        $('payment-detail').textContent = tanggalIndo(booking.date) + ' · ' + booking.startTime + '–' + booking.endTime +
+          (bk.cfg && bk.cfg.timezone ? ' ' + bk.cfg.timezone : '');
+        $('payment-amount').textContent = rupiah(booking.paymentAmount || booking.amount);
+
+        const expiry = booking.expiresAt ? new Date(booking.expiresAt) : null;
+        $('payment-expires').textContent = expiry
+          ? 'Jadwal ditahan sampai ' + expiry.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + '.'
+          : '';
+
+        const payButton = $('payment-now');
+        payButton.disabled = !booking.canPay;
+        payButton.textContent = (booking.paymentType === 'dp' ? 'Bayar DP ' : 'Bayar lunas ') +
+          rupiah(booking.paymentAmount || booking.amount);
+        setMsg($('payment-dialog-msg'), booking.canPay
+          ? 'Selesaikan pembayaran sebelum waktu penahanan jadwal berakhir.'
+          : 'Pembayaran online belum tersedia saat ini. Booking tetap tersimpan di keranjang.', booking.canPay ? '' : 'error');
+
+        const dialog = $('payment-dialog');
+        if (!dialog.open) dialog.showModal();
+      }
+
+      $('payment-close').addEventListener('click', () => $('payment-dialog').close());
+      $('payment-dialog').addEventListener('click', (event) => {
+        if (event.target === $('payment-dialog')) $('payment-dialog').close();
+      });
+      $('payment-now').addEventListener('click', () => {
+        const booking = pendingPaymentBooking;
+        if (!booking || !booking.canPay) return;
+        $('payment-dialog').close();
+        App.payments.startPayment(booking, $('payment-now'), 'initial', $('booking-msg'));
+      });
+
       function updateBookButton() {
         const ok = bk.user && bk.user.profileComplete && bk.shootTypeId !== null &&
           bk.studio !== null && bk.startTime !== null && !bk.busy;
@@ -29,6 +67,8 @@
         bk.changeSeq++;
         bk.changeBooking = null;
         if ($('change-request-dialog').open) $('change-request-dialog').close();
+        if ($('payment-dialog').open) $('payment-dialog').close();
+        pendingPaymentBooking = null;
         bk.user = null;
         bk.cfg = null;
         bk.started = false;
@@ -348,12 +388,14 @@
       paymentType: bk.cfg && bk.cfg.paymentRequired ? selectedPaymentType() : 'full',
     };
     bk.busy = true;
+    let createdBooking = null;
     updateBookButton();
     $('btn-book').textContent = 'Memesan...';
     setMsg($('booking-msg'), '');
     try {
-      const { message } = await api('/api/bookings', { method: 'POST', auth: true, body });
+      const { message, booking } = await api('/api/bookings', { method: 'POST', auth: true, body });
       if (epoch !== bk.epoch) return;
+      createdBooking = booking;
       setMsg($('booking-msg'), message, 'ok');
       await Promise.all([loadSlots(), App.bookings.loadMyBookings()]);
     } catch (err) {
@@ -365,6 +407,7 @@
       $('btn-book').textContent = 'Pesan';
       updateBookButton();
     }
+    if (epoch === bk.epoch) showPaymentDialog(createdBooking);
   });
 
   const POLL_MS = 8000;
