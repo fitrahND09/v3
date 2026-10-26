@@ -3,8 +3,10 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
 const ScheduleChangeRequest = require('../models/ScheduleChangeRequest');
+const StoreSchedule = require('../models/StoreSchedule');
 const User = require('../models/User');
 const B = require('../lib/booking');
+const { getStoreSchedule, getClosureForDate, getClosureError } = require('../lib/store-schedule');
 const customerEmail = require('../lib/email');
 
 const router = express.Router();
@@ -166,14 +168,14 @@ async function expireStaleHolds() {
   );
 }
 
-function validateSchedule(body, now) {
+function validateSchedule(body, now, { allowToday = false } = {}) {
   const studio = B.getStudio(B.parseIntStrict(body.studio));
   const date = typeof body.date === 'string' ? body.date : '';
   const slot = B.buildSlots().find((item) => item.start === body.startTime);
   const errors = {};
 
   if (!studio) errors.studio = 'Studio tidak valid.';
-  const dateError = B.checkBookableDate(date, now);
+  const dateError = B.checkBookableDate(date, now, { allowToday });
   if (dateError) errors.date = dateError;
   if (!slot) errors.startTime = 'Jam mulai tidak valid.';
   else if (!dateError && B.slotStartAt(date, slot.start) <= now) {
@@ -304,6 +306,107 @@ router.get('/summary', async (req, res) => {
     Booking.countDocuments({ source: 'onsite' }),
   ]);
   res.json({ summary: { users, bookings, activeBookings, todayBookings, pendingBookings, pendingChangeRequests, onsiteBookings, today } });
+});
+
+router.get('/store-schedule', async (req, res) => {
+  const schedule = await getStoreSchedule();
+  res.json({
+    schedule: {
+      fridayClosed: Boolean(schedule.fridayClosed),
+      closures: (schedule.closures || []).map((closure) => ({
+        id: String(closure._id),
+        startDate: closure.startDate,
+        endDate: closure.endDate,
+        reason: closure.reason || 'Libur',
+      })),
+    },
+  });
+});
+
+router.put('/store-schedule', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.fridayClosed !== 'boolean') {
+    return res.status(422).json({ error: 'Status libur Jumat harus berupa pilihan ya atau tidak.' });
+  }
+
+  const current = await getStoreSchedule();
+  if (body.fridayClosed && !current.fridayClosed) {
+    const now = new Date();
+    await expireStaleHolds();
+    const upcomingBookings = await Booking.find({ active: true, startAt: { $gt: now } }).select('date').lean();
+    const hasFridayBooking = upcomingBookings.some((booking) =>
+      B.isValidDate(booking.date) && new Date(booking.date + 'T00:00:00Z').getUTCDay() === 5
+    );
+    if (hasFridayBooking) {
+      return res.status(409).json({ error: 'Masih ada booking aktif pada hari Jumat. Pindahkan atau batalkan booking itu sebelum menutup setiap Jumat.' });
+    }
+  }
+
+  const schedule = await StoreSchedule.findOneAndUpdate(
+    { _id: 'default' },
+    { $set: { fridayClosed: body.fridayClosed } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  ).lean();
+  res.json({ schedule: { fridayClosed: Boolean(schedule.fridayClosed) } });
+});
+
+router.post('/store-closures', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const startDate = typeof body.startDate === 'string' ? body.startDate : '';
+  const endDate = typeof body.endDate === 'string' ? body.endDate : '';
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  const errors = {};
+
+  if (!B.isValidDate(startDate)) errors.startDate = 'Tanggal mulai libur tidak valid.';
+  else if (startDate < B.todayLocal()) errors.startDate = 'Tanggal mulai libur tidak boleh sudah lewat.';
+  if (!B.isValidDate(endDate)) errors.endDate = 'Tanggal selesai libur tidak valid.';
+  else if (startDate && endDate < startDate) errors.endDate = 'Tanggal selesai harus sama atau setelah tanggal mulai.';
+  if (reason.length > 120) errors.reason = 'Keterangan libur maksimal 120 karakter.';
+  if (Object.keys(errors).length) {
+    return res.status(422).json({ error: 'Data jadwal libur belum valid.', fields: errors });
+  }
+
+  const schedule = await getStoreSchedule();
+  const overlaps = (schedule.closures || []).some((closure) =>
+    startDate <= closure.endDate && endDate >= closure.startDate
+  );
+  if (overlaps) {
+    return res.status(409).json({ error: 'Rentang tanggal ini bertumpuk dengan jadwal libur yang sudah ada.' });
+  }
+
+  await expireStaleHolds();
+  const conflict = await Booking.exists({
+    active: true,
+    startAt: { $gt: new Date() },
+    date: { $gte: startDate, $lte: endDate },
+  });
+  if (conflict) {
+    return res.status(409).json({ error: 'Masih ada booking aktif pada rentang ini. Pindahkan atau batalkan booking tersebut sebelum menutup jadwal.' });
+  }
+
+  const updated = await StoreSchedule.findOneAndUpdate(
+    { _id: 'default' },
+    { $push: { closures: { startDate, endDate, reason: reason || 'Libur' } } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  ).lean();
+  const closure = updated.closures[updated.closures.length - 1];
+  res.status(201).json({
+    closure: { id: String(closure._id), startDate: closure.startDate, endDate: closure.endDate, reason: closure.reason },
+  });
+});
+
+router.delete('/store-closures/:id', async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Jadwal libur tidak ditemukan.' });
+  const current = await getStoreSchedule();
+  const exists = (current.closures || []).some((closure) => String(closure._id) === req.params.id);
+  if (!exists) return res.status(404).json({ error: 'Jadwal libur tidak ditemukan.' });
+
+  const schedule = await StoreSchedule.findOneAndUpdate(
+    { _id: 'default' },
+    { $pull: { closures: { _id: new mongoose.Types.ObjectId(req.params.id) } } },
+    { new: true }
+  ).lean();
+  res.json({ removed: true, remaining: (schedule.closures || []).length });
 });
 
 router.get('/users', async (req, res) => {
@@ -472,6 +575,11 @@ router.put('/schedule-change-requests/:id', async (req, res) => {
   let target = null;
   if (action === 'approve') {
     const validated = validateSchedule(body, new Date());
+    if (!validated.errors.date) {
+      const schedule = await getStoreSchedule();
+      const closure = getClosureForDate(validated.date, schedule);
+      if (closure) validated.errors.date = getClosureError(closure);
+    }
     if (Object.keys(validated.errors).length) {
       return res.status(422).json({ error: 'Jadwal perubahan belum valid.', fields: validated.errors });
     }
@@ -629,7 +737,12 @@ router.post('/bookings', async (req, res) => {
   }
   await expireStaleHolds();
   const now = new Date();
-  const { errors, studio, date, slot } = validateSchedule(body, now);
+  const { errors, studio, date, slot } = validateSchedule(body, now, { allowToday: true });
+  if (!errors.date) {
+    const schedule = await getStoreSchedule();
+    const closure = getClosureForDate(date, schedule);
+    if (closure) errors.date = getClosureError(closure);
+  }
   const shootType = body.shootTypeId ? B.getShootType(body.shootTypeId) : null;
   if (body.shootTypeId && !shootType) errors.shootTypeId = 'Jenis pemotretan tidak valid.';
   if (source === 'online' && !shootType) errors.shootTypeId = 'Pilih jenis pemotretan yang tersedia.';
@@ -704,6 +817,11 @@ router.put('/bookings/:id', async (req, res) => {
     startTime: body.startTime === undefined ? booking.startTime : body.startTime,
   };
   const { errors, studio, date, slot } = validateSchedule(scheduleBody, now);
+  if (!errors.date) {
+    const schedule = await getStoreSchedule();
+    const closure = getClosureForDate(date, schedule);
+    if (closure) errors.date = getClosureError(closure);
+  }
   const shootType = body.shootTypeId === undefined ? null : B.getShootType(body.shootTypeId);
   if (body.shootTypeId !== undefined && !shootType) {
     errors.shootTypeId = 'Jenis pemotretan tidak valid.';

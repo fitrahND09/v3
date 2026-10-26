@@ -4,6 +4,7 @@ const Booking = require('../models/Booking');
 const ScheduleChangeRequest = require('../models/ScheduleChangeRequest');
 const cfg = require('../config/booking');
 const B = require('../lib/booking');
+const { getStoreSchedule, getClosureForDate, getClosureError } = require('../lib/store-schedule');
 const midtrans = require('../lib/midtrans');
 const customerEmail = require('../lib/email');
 
@@ -462,8 +463,9 @@ module.exports = function bookingRoutes({ requireAuth }) {
   }
 
   // Info untuk tampilan: daftar studio, jam, dan batas tanggal. Tidak perlu login.
-  router.get('/studios', (req, res) => {
+  router.get('/studios', async (req, res) => {
     const today = B.todayLocal();
+    const schedule = await getStoreSchedule();
     res.json({
       studios: cfg.STUDIOS.map(({ id, name, price }) => ({ id, name, price })),
       shootCategories: cfg.SHOOT_CATEGORIES,
@@ -471,7 +473,14 @@ module.exports = function bookingRoutes({ requireAuth }) {
       slots: B.buildSlots(),
       timezone: cfg.TZ_LABEL,
       today,
+      minDate: B.addDays(today, 1),
       maxDate: B.addDays(today, cfg.MAX_DAYS_AHEAD),
+      fridayClosed: Boolean(schedule.fridayClosed),
+      closures: (schedule.closures || []).map((closure) => ({
+        startDate: closure.startDate,
+        endDate: closure.endDate,
+        reason: closure.reason || 'Libur',
+      })),
       paymentRequired: cfg.PAYMENT_REQUIRED,
       paymentReady: !cfg.PAYMENT_REQUIRED || midtrans.isConfigured(),
     });
@@ -484,13 +493,16 @@ module.exports = function bookingRoutes({ requireAuth }) {
 
     const now = new Date();
     const date = typeof req.query.date === 'string' ? req.query.date : B.todayLocal(now);
-    const dateError = B.checkBookableDate(date, now);
+    // Endpoint ini juga dipakai admin untuk booking langsung hari ini; pembuatan booking pelanggan
+    // tetap menolak tanggal hari ini di endpoint POST /bookings.
+    const dateError = B.checkBookableDate(date, now, { allowToday: true });
     if (dateError) return res.status(422).json({ error: dateError });
 
     try {
-      // Hanya membaca, tanpa menulis ke database, karena endpoint ini dipanggil berkala oleh
-      // setiap halaman yang terbuka. Tahanan pembayaran yang sudah lewat batas dianggap kosong;
-      // barisnya dirapikan di database saat ada yang membuat booking atau membuka riwayat.
+      const schedule = await getStoreSchedule();
+      const closure = getClosureForDate(date, schedule);
+      // Tahanan pembayaran yang sudah lewat batas dianggap kosong; barisnya dirapikan saat ada
+      // yang membuat booking atau membuka riwayat.
       const held = await Booking.find({ studio: studio.id, date, active: true });
       const taken = held.filter((b) => !(b.status === B.STATUS.PENDING && b.expiresAt && b.expiresAt < now));
       const byTime = new Map(taken.map((b) => [b.startTime, b]));
@@ -501,12 +513,18 @@ module.exports = function bookingRoutes({ requireAuth }) {
         return {
           start: s.start,
           end: s.end,
-          available: !b && !past,
-          reason: b ? 'booked' : past ? 'past' : null,
+          available: !closure && !b && !past,
+          reason: closure ? 'closed' : b ? 'booked' : past ? 'past' : null,
           mine: Boolean(b && String(b.user) === String(req.user._id)),
         };
       });
-      res.json({ studio: studio.id, date, slots });
+      res.json({
+        studio: studio.id,
+        date,
+        slots,
+        closed: Boolean(closure),
+        closureReason: closure ? closure.reason : null,
+      });
     } catch (err) {
       next(err);
     }
@@ -542,6 +560,11 @@ module.exports = function bookingRoutes({ requireAuth }) {
     }
     const dateError = B.checkBookableDate(date, now);
     if (dateError) errors.date = dateError;
+    if (!dateError) {
+      const schedule = await getStoreSchedule();
+      const closure = getClosureForDate(date, schedule);
+      if (closure) errors.date = getClosureError(closure);
+    }
     if (!slot) errors.startTime = 'Jam tidak valid.';
     else if (!dateError && B.slotStartAt(date, slot.start) <= now) errors.startTime = 'Jam tersebut sudah lewat.';
     if (Object.keys(errors).length > 0) {
@@ -1454,6 +1477,11 @@ module.exports = function bookingRoutes({ requireAuth }) {
       }
 
       const { errors, studio, date, slot } = validateRequestedSchedule(body, now);
+      if (!errors.date) {
+        const schedule = await getStoreSchedule();
+        const closure = getClosureForDate(date, schedule);
+        if (closure) errors.date = getClosureError(closure);
+      }
       const userNote = typeof body.note === 'string' ? body.note.trim() : '';
       if (body.note !== undefined && typeof body.note !== 'string') errors.note = 'Catatan harus berupa teks.';
       if (userNote.length > 500) errors.note = 'Catatan maksimal 500 karakter.';

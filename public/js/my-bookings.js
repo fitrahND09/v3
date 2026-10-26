@@ -13,8 +13,11 @@
         const ul = $('my-bookings');
         ul.textContent = '';
         $('no-bookings').hidden = list.length > 0;
-        $('cart-count').textContent = String(list.length);
-        $('cart-count').hidden = list.length === 0;
+        const activeCount = list.filter((b) =>
+          b.upcoming && ['confirmed', 'pending_payment'].includes(b.status)
+        ).length;
+        $('cart-count').textContent = String(activeCount);
+        $('cart-count').hidden = activeCount === 0;
         $('cart-summary').textContent = list.length
           ? list.length + ' booking tersimpan di akunmu.'
           : 'Jadwal dan status booking.';
@@ -114,15 +117,6 @@
             balanceButton.textContent = 'Bayar sisa ' + rupiah(b.remainingAmount);
             balanceButton.addEventListener('click', () => App.payments.startPayment(b, balanceButton, 'balance'));
             side.appendChild(balanceButton);
-          }
-
-          if (b.canRequestChange) {
-            const changeButton = document.createElement('button');
-            changeButton.type = 'button';
-            changeButton.className = 'btn-small change';
-            changeButton.textContent = 'Ajukan perubahan';
-            changeButton.addEventListener('click', () => App.scheduleChanges.openChangeRequest(b));
-            side.appendChild(changeButton);
           }
 
           if (b.canCancel) {

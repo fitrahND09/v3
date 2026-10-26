@@ -19,9 +19,9 @@
           studioSelect.appendChild(option);
         });
         studioSelect.value = String(booking.studio);
-        $('change-date').min = bk.cfg.today;
+        $('change-date').min = bk.cfg.minDate;
         $('change-date').max = bk.cfg.maxDate;
-        $('change-date').value = booking.date;
+        $('change-date').value = booking.date < bk.cfg.minDate ? bk.cfg.minDate : booking.date;
         $('change-note').value = '';
         $('change-current').textContent = 'Jadwal saat ini: ' + changeScheduleText(booking);
         $('change-request-submit').disabled = false;
@@ -54,7 +54,9 @@
           select.textContent = '';
           const first = document.createElement('option');
           first.value = '';
-          first.textContent = slots.length ? 'Pilih jam mulai' : 'Tidak ada jam tersedia';
+          first.textContent = data.closed
+            ? data.closureReason || 'Toko libur pada tanggal ini.'
+            : slots.length ? 'Pilih jam mulai' : 'Tidak ada jam tersedia';
           select.appendChild(first);
           slots.forEach((slot) => {
             const option = document.createElement('option');

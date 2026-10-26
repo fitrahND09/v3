@@ -7,10 +7,10 @@ module.exports = {
 
   // Daftar studio. price hanya fallback untuk booking lama yang belum memiliki paket.
   STUDIOS: [
-    { id: 1, name: 'Studio 1', price: 100000 },
-    { id: 2, name: 'Studio 2', price: 100000 },
-    { id: 3, name: 'Studio 3', price: 100000 },
-    { id: 4, name: 'Studio 4', price: 100000 },
+    { id: 1, name: 'Studio 1' },
+    { id: 2, name: 'Studio 2' },
+    { id: 3, name: 'Studio 3' },
+    { id: 4, name: 'Studio 4' },
   ],
 
   // Paket pemotretan dan harga yang dipakai saat booking/pembayaran dibuat.
@@ -138,12 +138,13 @@ module.exports = {
 
   // Jam operasional dan lama satu sesi.
   // Contoh bawaan: 09:00-21:00 dengan sesi 60 menit, jadi jam mulai 09:00, 10:00, ... 20:00.
-  OPEN_TIME: '09:00',
-  CLOSE_TIME: '21:00',
-  SLOT_MINUTES: 60,
+  OPEN_TIME: '10:00',
+  CLOSE_TIME: '16:00',
+  SLOT_MINUTES:20 ,
+  BREAKS: [{ start: '12:00', end: '13:00' }],
 
   // Booking hanya boleh sampai sekian hari ke depan.
-  MAX_DAYS_AHEAD: 30,
+  MAX_DAYS_AHEAD: 60,
 
   // Batas booking aktif (belum lewat) per akun, supaya satu orang tidak memborong jadwal. 0 = tanpa batas.
   MAX_ACTIVE_BOOKINGS: 5,

@@ -143,6 +143,16 @@ td small { display: block; margin-top: 3px; color: #8a958e; font-size: 10px; }
 .request-summary > div strong { font-size: 12px; }
 .request-summary p { margin: 2px 0 0; color: #65736c; line-height: 1.5; white-space: pre-wrap; }
 .dialog-actions .button-danger { color: var(--red); border-color: #f0dada; background: #fffafa; }
+.schedule-card { margin-bottom: 16px; }
+.schedule-form { margin: 0; }
+.schedule-card .schedule-form { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 16px 20px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: white; }
+.inline-check { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.inline-check input { width: 17px; min-width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
+.closure-list { display: grid; gap: 0; }
+.closure-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 20px; border-top: 1px solid #eff1ee; }
+.closure-row strong { display: block; color: var(--ink); font-size: 12px; }
+.closure-row small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+.closure-row .button-mini { flex: 0 0 auto; }
 
 @media (max-width: 980px) {
   .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -169,6 +179,9 @@ td small { display: block; margin-top: 3px; color: #8a958e; font-size: 10px; }
   .stat-card strong { font-size: 24px; }
   .card-heading { padding-inline: 14px; }
   .form-row { grid-template-columns: 1fr; }
+  .schedule-card .schedule-form { padding-inline: 14px; }
+  .schedule-form > .button { flex: 1; }
+  .closure-row { padding-inline: 14px; }
   .login-card { padding: 30px 24px; }
 }
 

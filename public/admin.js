@@ -7,6 +7,7 @@
     token: localStorage.getItem(TOKEN_KEY) || '',
     admin: null,
     config: null,
+    storeSchedule: null,
     usersForCreate: null,
     bookings: [],
     bookingById: new Map(),
@@ -277,6 +278,110 @@
     requestCount.hidden = !summary.pendingChangeRequests;
   }
 
+  function renderStoreClosures() {
+    const target = $('store-closure-list');
+    target.replaceChildren();
+    const closures = state.storeSchedule && Array.isArray(state.storeSchedule.closures)
+      ? state.storeSchedule.closures.slice().sort((a, b) => a.startDate.localeCompare(b.startDate))
+      : [];
+    if (!closures.length) {
+      const empty = document.createElement('p');
+      empty.className = 'table-empty';
+      empty.textContent = 'Belum ada libur khusus.';
+      target.appendChild(empty);
+      return;
+    }
+
+    closures.forEach((closure) => {
+      const row = document.createElement('div');
+      row.className = 'closure-row';
+      const details = document.createElement('div');
+      const dates = closure.startDate === closure.endDate
+        ? displayDate(closure.startDate)
+        : displayDate(closure.startDate) + ' – ' + displayDate(closure.endDate);
+      const title = document.createElement('strong');
+      title.textContent = dates;
+      const reason = document.createElement('small');
+      reason.textContent = closure.reason || 'Libur';
+      details.append(title, reason);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'button-mini danger';
+      remove.dataset.action = 'remove-closure';
+      remove.dataset.id = closure.id;
+      remove.textContent = 'Hapus';
+      row.append(details, remove);
+      target.appendChild(row);
+    });
+  }
+
+  async function loadStoreSchedule() {
+    const data = await api('/api/admin/store-schedule');
+    state.storeSchedule = data.schedule;
+    $('friday-closed').checked = Boolean(data.schedule.fridayClosed);
+    renderStoreClosures();
+  }
+
+  async function saveFridayClosure(event) {
+    event.preventDefault();
+    const button = $('friday-closure-form').querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await api('/api/admin/store-schedule', {
+        method: 'PUT',
+        body: { fridayClosed: $('friday-closed').checked },
+      });
+      await loadStoreSchedule();
+      showPageMessage('Jadwal libur Jumat berhasil diperbarui.', 'ok');
+    } catch (error) {
+      await loadStoreSchedule().catch(() => {});
+      showRequestError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function addStoreClosure(event) {
+    event.preventDefault();
+    const form = $('store-closure-form');
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await api('/api/admin/store-closures', {
+        method: 'POST',
+        body: {
+          startDate: $('closure-start-date').value,
+          endDate: $('closure-end-date').value,
+          reason: $('closure-reason').value,
+        },
+      });
+      form.reset();
+      $('closure-start-date').min = state.config.today;
+      $('closure-end-date').min = state.config.today;
+      await loadStoreSchedule();
+      showPageMessage('Jadwal libur berhasil ditambahkan.', 'ok');
+    } catch (error) {
+      const detail = error.fields ? Object.values(error.fields).join(' ') : error.message;
+      showPageMessage(detail);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function onStoreClosureListClick(event) {
+    const button = event.target.closest('button[data-action="remove-closure"]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await api('/api/admin/store-closures/' + encodeURIComponent(button.dataset.id), { method: 'DELETE' });
+      await loadStoreSchedule();
+      showPageMessage('Jadwal libur berhasil dihapus.', 'ok');
+    } catch (error) {
+      showRequestError(error);
+      button.disabled = false;
+    }
+  }
+
   function bookingQuery(page) {
     const params = new URLSearchParams({ page: String(page), limit: '25' });
     const date = $('filter-booking-date').value;
@@ -479,10 +584,10 @@
       timeSelect.appendChild(option);
     });
     timeSelect.value = request.requested.startTime;
-    $('review-date').min = state.config.today;
+    $('review-date').min = state.config.minDate;
     $('review-date').max = state.config.maxDate;
-    $('review-date').value = request.requested.date < state.config.today
-      ? state.config.today
+    $('review-date').value = request.requested.date < state.config.minDate
+      ? state.config.minDate
       : request.requested.date;
   }
 
@@ -574,7 +679,7 @@
   }
 
   function showPanel(name) {
-    ['overview', 'bookings', 'change-requests', 'users'].forEach((panel) => {
+    ['overview', 'bookings', 'change-requests', 'store-schedule', 'users'].forEach((panel) => {
       $('panel-' + panel).hidden = panel !== name;
     });
     document.querySelectorAll('.nav-button').forEach((button) => {
@@ -585,6 +690,7 @@
     });
     if (name === 'bookings') loadBookings(1).catch(showRequestError);
     if (name === 'change-requests') loadChangeRequests(1).catch(showRequestError);
+    if (name === 'store-schedule') loadStoreSchedule().catch(showRequestError);
     if (name === 'users') loadUsers(1).catch(showRequestError);
   }
 
@@ -658,9 +764,10 @@
       const data = await api('/api/studios/' + encodeURIComponent(studio) +
         '/availability?date=' + encodeURIComponent(date));
       if (serial !== state.slotRequest) return;
+      if (data.closed) prompt.textContent = data.closureReason || 'Toko libur pada tanggal ini.';
       const options = data.slots.filter((slot) => slot.available);
       const current = state.editingBooking;
-      if (current && current.studio === Number(studio) && current.date === date &&
+      if (!data.closed && current && current.studio === Number(studio) && current.date === date &&
           !options.some((slot) => slot.start === current.startTime)) {
         options.push({ start: current.startTime, end: current.endTime, available: true });
         options.sort((a, b) => a.start.localeCompare(b.start));
@@ -668,7 +775,9 @@
       select.replaceChildren();
       const first = document.createElement('option');
       first.value = '';
-      first.textContent = options.length ? 'Pilih jam mulai' : 'Tidak ada jam tersedia';
+      first.textContent = data.closed
+        ? data.closureReason || 'Toko libur pada tanggal ini.'
+        : options.length ? 'Pilih jam mulai' : 'Tidak ada jam tersedia';
       select.appendChild(first);
       options.forEach((slot) => {
         const option = document.createElement('option');
@@ -786,13 +895,15 @@
     $('dialog-save').textContent = 'Simpan perubahan';
     $('booking-status').closest('label').hidden = false;
     $('booking-status').value = booking.status === 'cancelled' ? 'cancelled' : 'confirmed';
-    $('booking-date').min = state.config.today;
+    $('booking-date').min = state.config.minDate;
     $('booking-date').max = state.config.maxDate;
     populateStudios();
     populateShootTypes();
     $('booking-shoot-type').value = booking.shootTypeId || '';
     $('booking-studio').value = String(booking.studio);
-    $('booking-date').value = booking.date;
+    $('booking-date').value = booking.date < state.config.minDate
+      ? state.config.minDate
+      : booking.date;
     $('booking-time').value = booking.startTime;
     setMessage($('dialog-message'), '');
     syncBookingSource();
@@ -969,6 +1080,8 @@
         initializeGoogle(0);
       }
       state.config = await api('/api/studios', { auth: false });
+      $('closure-start-date').min = state.config.today;
+      $('closure-end-date').min = state.config.today;
       if (state.token) await activateDashboard();
     } catch (error) {
       showLogin(error.message || 'Server tidak dapat dihubungi.');
@@ -1030,6 +1143,16 @@
   $('changes-next').addEventListener('click', () => loadChangeRequests(state.changePage + 1).catch(showRequestError));
   $('booking-rows').addEventListener('click', onBookingTableClick);
   $('change-request-rows').addEventListener('click', onChangeRequestTableClick);
+  $('friday-closure-form').addEventListener('submit', saveFridayClosure);
+  $('store-closure-form').addEventListener('submit', addStoreClosure);
+  $('store-closure-list').addEventListener('click', onStoreClosureListClick);
+  $('closure-start-date').addEventListener('change', () => {
+    const start = $('closure-start-date').value;
+    $('closure-end-date').min = start || state.config.today;
+    if (start && (!$('closure-end-date').value || $('closure-end-date').value < start)) {
+      $('closure-end-date').value = start;
+    }
+  });
   $('booking-source').addEventListener('change', onBookingSourceChange);
   $('booking-shoot-type').addEventListener('change', updateBookingPriceHint);
   $('booking-studio').addEventListener('change', () => {

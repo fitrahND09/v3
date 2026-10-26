@@ -14,7 +14,7 @@
     <div class="login-card">
       <a class="brand" href="/" aria-label="Kembali ke halaman booking">
         <span class="brand-mark">S</span>
-        <span>studio<span class="brand-light">space</span></span>
+        <span>creator<span class="brand-light">studio</span></span>
       </a>
       <p class="eyebrow">AREA TERBATAS</p>
       <h1>Dashboard admin</h1>
@@ -51,6 +51,9 @@
           <button type="button" class="nav-button" data-panel="change-requests">
             <span class="nav-icon">↻</span> Permintaan perubahan
             <span class="nav-count" id="change-request-count" hidden>0</span>
+          </button>
+          <button type="button" class="nav-button" data-panel="store-schedule">
+            <span class="nav-icon">L</span> Libur toko
           </button>
           <button type="button" class="nav-button" data-panel="users">
             <span class="nav-icon">◎</span> Akun online
@@ -187,6 +190,48 @@
           </article>
         </section>
 
+        <section class="panel" id="panel-store-schedule" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">JAM OPERASIONAL</p>
+              <h1>Libur toko</h1>
+              <p class="muted">Tanggal libur akan menutup semua slot booking di seluruh studio.</p>
+            </div>
+          </div>
+          <article class="card schedule-card">
+            <div class="card-heading">
+              <div><h2>Libur mingguan</h2><p class="muted">Secara default toko libur setiap hari Jumat.</p></div>
+            </div>
+            <form id="friday-closure-form" class="schedule-form">
+              <label class="inline-check"><input type="checkbox" id="friday-closed"> Tutup setiap hari Jumat</label>
+              <button class="button button-secondary" type="submit">Simpan jadwal mingguan</button>
+            </form>
+          </article>
+          <article class="card schedule-card">
+            <div class="card-heading">
+              <div><h2>Tambah libur khusus</h2><p class="muted">Pilih satu hari atau rentang tanggal, misalnya untuk libur panjang atau renovasi.</p></div>
+            </div>
+            <form id="store-closure-form" class="filter-bar schedule-form">
+              <label class="filter-field">Mulai libur
+                <input type="date" id="closure-start-date" required>
+              </label>
+              <label class="filter-field">Sampai tanggal
+                <input type="date" id="closure-end-date" required>
+              </label>
+              <label class="filter-field">Keterangan
+                <input type="text" id="closure-reason" maxlength="120" placeholder="Contoh: Renovasi studio">
+              </label>
+              <button class="button button-primary" type="submit">Tambah libur</button>
+            </form>
+          </article>
+          <article class="card schedule-card">
+            <div class="card-heading">
+              <div><h2>Jadwal libur khusus</h2><p class="muted">Booking aktif yang sudah ada harus dipindahkan atau dibatalkan sebelum rentang ini ditutup.</p></div>
+            </div>
+            <div id="store-closure-list" class="closure-list"><p class="table-empty">Memuat jadwal libur...</p></div>
+          </article>
+        </section>
+
         <section class="panel" id="panel-users" hidden>
           <div class="page-heading">
             <div>
@@ -274,7 +319,7 @@
           <select id="booking-time" required><option value="">Pilih tanggal dan studio</option></select>
         </label>
       </div>
-      <p class="form-hint" id="dialog-hint">Booking langsung akan masuk ke daftar jadwal dan menahan slot yang dipilih.</p>
+      <p class="form-hint" id="dialog-hint">Booking langsung akan masuk ke daftar jadwal dan menahan slot yang dipilih. Jam 12.00–13.00 toko istirahat makan siang.</p>
       <p class="message dialog-message" id="dialog-message" role="alert"></p>
       <div class="dialog-actions">
         <button type="button" class="button button-quiet" id="dialog-cancel">Tutup</button>

@@ -5,9 +5,11 @@ const app = require('./app');
 const User = require('./models/User');
 const Booking = require('./models/Booking');
 const ScheduleChangeRequest = require('./models/ScheduleChangeRequest');
+const StoreSchedule = require('./models/StoreSchedule');
 const bookingConfig = require('./config/booking');
 const midtrans = require('./lib/midtrans');
 const customerEmail = require('./lib/email');
+const { getStoreSchedule } = require('./lib/store-schedule');
 
 const PORT = Number(process.env.PORT) || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/google_login_demo';
@@ -24,7 +26,8 @@ async function start() {
 
   // Pastikan index database sudah jadi (termasuk index anti double-booking) sebelum menerima permintaan.
   try {
-    await Promise.all([User.init(), Booking.init(), ScheduleChangeRequest.init()]);
+    await Promise.all([User.init(), Booking.init(), ScheduleChangeRequest.init(), StoreSchedule.init()]);
+    await getStoreSchedule();
   } catch (err) {
     console.error('Gagal membuat index database:', err.message);
     process.exit(1);

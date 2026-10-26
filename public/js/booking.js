@@ -3,6 +3,7 @@
   const App = window.StudioApp;
   const { $, bk, setMsg, api, rupiah, tanggalIndo, tokenStore } = App;
       let pendingPaymentBooking = null;
+      let closureMessage = '';
 
       function showPaymentDialog(booking) {
         if (!booking || booking.status !== 'pending_payment') return;
@@ -78,6 +79,7 @@
         bk.slots = [];
         bk.startTime = null;
         bk.busy = false;
+        closureMessage = '';
         $('shoot-category-list').textContent = '';
         $('shoot-type-list').textContent = '';
         $('shoot-type-list').hidden = true;
@@ -109,9 +111,9 @@
           }
           $('tz-label').textContent = '(waktu ' + cfg.timezone + ')';
           const date = $('tanggal');
-          date.min = cfg.today;
+          date.min = cfg.minDate;
           date.max = cfg.maxDate;
-          date.value = cfg.today;
+          date.value = cfg.minDate;
           renderShootCategories();
           renderShootTypes();
           renderStudios();
@@ -261,6 +263,7 @@
         if (bk.shootTypeId === null) hint = 'Pilih jenis pemotretan terlebih dahulu.';
         else if (bk.studio === null) hint = 'Pilih studio untuk melihat jam yang tersedia.';
         else if (!$('tanggal').value) hint = 'Pilih tanggal.';
+        else if (closureMessage) hint = closureMessage;
         else if (bk.slots.length && !bk.slots.some((s) => s.available)) hint = 'Semua jam di tanggal ini sudah penuh atau lewat.';
         else if (bk.slots.length && bk.startTime === null) hint = 'Pilih jam mulai.';
         setMsg($('slots-msg'), hint);
@@ -279,7 +282,7 @@
         updateBookButton();
       }
 
-      const slotNote = (s) => (s.mine ? 'Punyamu' : s.reason === 'booked' ? 'Terisi' : s.reason === 'past' ? 'Lewat' : '');
+      const slotNote = (s) => (s.reason === 'closed' ? 'Libur' : s.mine ? 'Punyamu' : s.reason === 'booked' ? 'Terisi' : s.reason === 'past' ? 'Lewat' : '');
 
       // Kalau daftar jamnya sama dengan yang sudah tampil, tombol hanya diperbarui di tempat (tidak dibuat ulang),
       // supaya fokus keyboard tidak hilang setiap kali jadwal disegarkan otomatis.
@@ -326,10 +329,14 @@
       //         respons, dan galat jaringan sesaat diabaikan (daftar lama tetap tampil sampai penyegaran berikutnya).
       async function loadSlots({ keep = false, silent = false } = {}) {
         const date = $('tanggal').value;
-        if (!keep) bk.startTime = null; // saat keep, pilihan dibiarkan selama permintaan berjalan
+        if (!keep) {
+          bk.startTime = null; // saat keep, pilihan dibiarkan selama permintaan berjalan
+          closureMessage = '';
+        }
         if (bk.shootTypeId === null || bk.studio === null || !date) {
           bk.slots = [];
           bk.startTime = null;
+          closureMessage = '';
           renderSlots();
           return;
         }
@@ -348,6 +355,7 @@
           const chosen = bk.startTime;
           const now = chosen === null ? null : data.slots.find((s) => s.start === chosen);
           const lost = chosen !== null && !(now && now.available);
+          closureMessage = data.closed ? (data.closureReason || 'Toko libur pada tanggal ini.') : '';
           bk.slots = data.slots;
           if (lost) bk.startTime = null;
           renderSlots();
@@ -355,6 +363,8 @@
           if (lost && silent) {
             const why = now && now.mine
               ? 'Jam ' + chosen + ' sudah kamu pesan.'
+              : now && now.reason === 'closed'
+                ? (data.closureReason || 'Toko libur pada tanggal ini.')
               : now && now.reason === 'past'
                 ? 'Jam ' + chosen + ' sudah lewat. Pilih jam lain.'
                 : 'Jam ' + chosen + ' baru saja dipesan orang lain. Pilih jam lain.';
