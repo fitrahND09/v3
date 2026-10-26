@@ -39,7 +39,7 @@ Buka `.env`, isi `GOOGLE_CLIENT_ID` (dan `MONGODB_URI` kalau bukan MongoDB lokal
 npm start
 ```
 
-Buka **http://localhost:3000** (bukan `127.0.0.1`), klik tombol Google, lalu isi form. Panel **Respons API terakhir** di bawah kartu menampilkan balasan API yang barusan dipanggil.
+Buka **http://localhost:3000** (bukan `127.0.0.1`), klik tombol Google, lalu isi form.
 
 ## Endpoint API
 

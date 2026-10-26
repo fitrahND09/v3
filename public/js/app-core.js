@@ -28,11 +28,6 @@
     el.textContent = text || '';
     el.className = 'msg' + (type ? ' ' + type : '');
   };
-  App.showDebug = (method, path, status, data) => {
-    const copy = JSON.parse(JSON.stringify(data || {}));
-    if (typeof copy.token === 'string') copy.token = copy.token.slice(0, 24) + '... (dipotong)';
-    App.$('debug').textContent = method + ' ' + path + '  ->  ' + status + '\n' + JSON.stringify(copy, null, 2);
-  };
   App.clearFieldErrors = () => FIELDS.forEach((f) => {
     App.$('err-' + f).textContent = '';
     App.$(f).classList.remove('invalid');
@@ -65,7 +60,6 @@
       if (timeoutId) window.clearTimeout(timeoutId);
     }
     const data = await res.json().catch(() => ({}));
-    if (!quiet) App.showDebug(method, path, res.status, data);
     if (!res.ok) {
       const err = new Error(data.error || 'Permintaan gagal (' + res.status + ').');
       err.status = res.status;

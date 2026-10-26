@@ -367,21 +367,6 @@ textarea { min-height: 84px; resize: vertical; }
   font-size: .78rem;
 }
 .site-footer span:first-child { color: var(--accent); font-size: .69rem; font-weight: 800; letter-spacing: .12em; }
-.debug-details { margin-top: 8px; color: var(--muted); font-size: .8rem; }
-.debug-details summary { cursor: pointer; }
-.debug-details pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 8px 0 0;
-  padding: 12px;
-  border-radius: 10px;
-  background: #302c29;
-  color: #f3ebe3;
-  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 .cart-dialog, .change-dialog, .payment-dialog {
   width: min(760px, calc(100% - 28px));
   max-height: min(850px, calc(100% - 28px));
