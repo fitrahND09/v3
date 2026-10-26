@@ -3,9 +3,10 @@
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
-const { requireAuth, requireAdmin } = require('./lib/auth');
+const { requireAuth, requireAdmin, requireTermsAccepted } = require('./lib/auth');
 const authRoutes = require('./routes/auth');
 const profileRoutes = require('./routes/profile');
+const termsRoutes = require('./routes/terms');
 const systemRoutes = require('./routes/system');
 const bookingRoutes = require('./routes/bookings');
 const adminRoutes = require('./routes/admin');
@@ -32,8 +33,9 @@ app.use('/api', (req, res, next) => {
 app.use('/api', systemRoutes);
 app.use('/api', authRoutes);
 app.use('/api/profile', requireAuth, profileRoutes);
+app.use('/api/terms', requireAuth, termsRoutes);
 app.use('/api/admin', requireAuth, requireAdmin, adminRoutes());
-app.use('/api', bookingRoutes({ requireAuth }));
+app.use('/api', bookingRoutes({ requireAuth, requireTermsAccepted }));
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Endpoint tidak ditemukan.' });

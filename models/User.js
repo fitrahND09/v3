@@ -8,6 +8,9 @@ const userSchema = new mongoose.Schema(
     googleName: { type: String, default: '' },
     picture: { type: String, default: '' },
     lastLoginAt: { type: Date },
+    termsAccepted: { type: Boolean },
+    termsAcceptedAt: { type: Date },
+    termsVersion: { type: String, default: '' },
 
     // Data dari form (diisi pengguna setelah login)
     profile: {

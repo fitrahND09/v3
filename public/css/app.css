@@ -474,6 +474,26 @@ textarea { min-height: 84px; resize: vertical; }
 .change-dialog .dialog-actions button.primary { border-color: var(--accent); background: var(--accent); color: white; }
 
 .login-card { max-width: 500px; margin: clamp(35px, 12vh, 120px) auto 0; padding: clamp(25px, 6vw, 42px); }
+.terms-card {
+  max-width: 780px;
+  margin: clamp(22px, 6vh, 64px) auto 0;
+  padding: clamp(22px, 5vw, 40px);
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.terms-card > .eyebrow { margin-bottom: 8px; }
+.terms-card h1 { margin: 0 0 20px; font: 400 clamp(2rem, 5vw, 2.8rem)/1.1 Georgia, "Times New Roman", serif; }
+.terms-copy { display: grid; gap: 12px; color: #655b52; }
+.terms-copy h2 { margin: 4px 0 -7px; color: var(--ink); font-size: 1rem; }
+.terms-no-refund { margin-top: 4px; color: var(--red); font-weight: 900; letter-spacing: .08em; }
+.terms-accept { display: flex; align-items: flex-start; gap: 10px; margin-top: 22px; font-size: .92rem; }
+.terms-accept input { width: 18px; height: 18px; flex: 0 0 auto; margin: 3px 0 0; accent-color: var(--accent); }
+.terms-actions { display: flex; align-items: center; gap: 10px; }
+.terms-actions .btn-primary { min-height: 46px; padding: 11px 19px; }
+.terms-actions .btn-primary:disabled { cursor: not-allowed; opacity: .52; }
+.terms-actions .logout-button { margin: 0; }
 .brand-login { margin-bottom: 36px; }
 .login-card > .eyebrow { margin-bottom: 10px; }
 .login-card h1 { font-size: clamp(2.2rem, 6vw, 3rem); }
@@ -527,6 +547,8 @@ textarea { min-height: 84px; resize: vertical; }
   .cart-dialog-header h2 { font-size: 1.7rem; }
   .cart-dialog { width: 100%; border-radius: 0; padding-top: 26px; }
   .login-card { margin-top: 45px; }
+  .terms-card { margin-top: 18px; }
+  .terms-actions { align-items: stretch; flex-direction: column; }
 }
 
 @media (max-width: 380px) {

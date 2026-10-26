@@ -32,6 +32,35 @@
         </div>
       </section>
 
+      <section id="view-terms" class="terms-card" hidden>
+        <a class="brand brand-login" href="/" aria-label="Creator Studio">
+          <span class="brand-mark" aria-hidden="true">C</span>
+          <span><strong>CREATOR STUDIO</strong><small>STUDIO FOTO · TANJUNGPINANG</small></span>
+        </a>
+        <p class="eyebrow">Sebelum mulai booking</p>
+        <h1>Syarat dan Ketentuan</h1>
+        <div class="terms-copy">
+          <h2>Pemesanan dan pembayaran</h2>
+          <p>Pemesanan jadwal baru akan kami anggap sah setelah Anda melakukan pembayaran uang muka (DP) sebesar 50% dari total harga paket. Mohon pastikan DP dibayarkan maksimal 1x24 jam sejak pemesanan agar jadwal Anda tidak otomatis dialihkan ke klien lain.</p>
+          <p>Untuk pelunasan sisa pembayaran, wajib diselesaikan pada hari pemotretan sebelum file foto kami berikan. Perlu diketahui bahwa DP yang sudah dibayarkan tidak dapat dikembalikan apabila terjadi pembatalan sepihak, namun jika Anda perlu mengubah jadwal, mohon konfirmasikan maksimal H-3 sebelum hari pemotretan (berlaku untuk satu kali perubahan sesuai ketersediaan studio).</p>
+          <h2>Kehadiran dan penggunaan studio</h2>
+          <p>Pada hari pemotretan, kami menyarankan Anda hadir 10 menit lebih awal untuk persiapan karena durasi sesi akan berjalan sesuai waktu yang telah disepakati. Keterlambatan akan memotong waktu sesi Anda, dan jika terlambat lebih dari 30 menit tanpa konfirmasi, sesi dapat dibatalkan tanpa pengembalian DP atau dikenakan biaya overtime apabila jadwal studio masih memungkinkan.</p>
+          <p>Selama berada di area studio, kami mohon kerjasamanya untuk menjaga peralatan dan properti kami, karena kerusakan akibat kelalaian akan dikenakan biaya ganti rugi. Kami juga mengimbau Anda untuk menjaga barang bawaan pribadi karena pihak studio tidak bertanggung jawab atas kehilangan atau kerusakan barang Anda.</p>
+          <p class="terms-no-refund">UANG TIDAK KEMBALI</p>
+        </div>
+        <form id="terms-form">
+          <label class="terms-accept" for="terms-checkbox">
+            <input id="terms-checkbox" type="checkbox" required />
+            <span>Saya telah membaca dan menyetujui Syarat dan Ketentuan Creator Studio.</span>
+          </label>
+          <p id="terms-msg" class="msg" role="alert"></p>
+          <div class="terms-actions">
+            <button type="submit" id="terms-submit" class="btn-primary" disabled>Setuju dan lanjutkan</button>
+            <button type="button" id="terms-logout" class="logout-button">Keluar</button>
+          </div>
+        </form>
+      </section>
+
       <section id="view-app" class="app-layout" hidden>
         <header class="site-header">
           <a class="brand" href="/" aria-label="Creator Studio">
@@ -360,6 +389,7 @@
     <script src="/js/my-bookings.js" defer></script>
     <script src="/js/profile.js" defer></script>
     <script src="/js/auth.js" defer></script>
+    <script src="/js/terms.js" defer></script>
     <script src="/js/app.js" defer></script>
   </body>
 </html>

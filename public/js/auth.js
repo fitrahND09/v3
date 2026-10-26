@@ -41,7 +41,15 @@
       function showApp(user) {
         $('loading').hidden = true;
         $('view-login').hidden = true;
-        $('view-app').hidden = false;
+        const termsRequired = user.termsAccepted === false;
+        $('view-terms').hidden = !termsRequired;
+        $('view-app').hidden = termsRequired;
+        if (termsRequired) {
+          $('terms-checkbox').checked = false;
+          $('terms-submit').disabled = true;
+          setMsg($('terms-msg'), '');
+          return;
+        }
         renderUser(user);
         // Data diri belum lengkap: arahkan ke tab Data diri dulu. Kalau sudah, langsung ke Booking.
         App.selectTab(user.profileComplete ? 'booking' : 'profil');
@@ -55,6 +63,7 @@
         App.booking.resetBooking();
         $('loading').hidden = true;
         $('view-app').hidden = true;
+        $('view-terms').hidden = true;
         $('view-login').hidden = false;
         if (message !== undefined) setMsg($('login-msg'), message, type);
         if (!clientId) return;

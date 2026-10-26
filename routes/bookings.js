@@ -450,7 +450,7 @@ async function createBalanceSnapTransactionWithRecovery(parameters, booking, pay
   }
 }
 
-module.exports = function bookingRoutes({ requireAuth }) {
+module.exports = function bookingRoutes({ requireAuth, requireTermsAccepted }) {
   const router = express.Router();
 
   // Booking "pending_payment" yang lewat batas bayar dilepas, supaya jadwalnya kosong lagi.
@@ -531,7 +531,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
   });
 
   // Buat booking atas nama akun yang login.
-  router.post('/bookings', requireAuth, async (req, res, next) => {
+  router.post('/bookings', requireAuth, requireTermsAccepted, async (req, res, next) => {
     if (cfg.PAYMENT_REQUIRED && !midtrans.isConfigured()) {
       return res.status(503).json({ error: 'Midtrans belum dikonfigurasi. Isi MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY di file .env.' });
     }
@@ -1460,7 +1460,7 @@ module.exports = function bookingRoutes({ requireAuth }) {
   });
 
   // Pengguna mengajukan jadwal pengganti; jadwal booking baru berubah setelah admin menyetujui.
-  router.post('/bookings/:id/change-requests', requireAuth, async (req, res, next) => {
+  router.post('/bookings/:id/change-requests', requireAuth, requireTermsAccepted, async (req, res, next) => {
     const id = req.params.id;
     if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
 

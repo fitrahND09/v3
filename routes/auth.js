@@ -36,6 +36,7 @@ router.post('/auth/google', async (req, res, next) => {
           picture: payload.picture || '',
           lastLoginAt: new Date(),
         },
+        $setOnInsert: { termsAccepted: false },
       },
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
