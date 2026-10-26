@@ -467,7 +467,7 @@ module.exports = function bookingRoutes({ requireAuth, requireTermsAccepted }) {
     const today = B.todayLocal();
     const schedule = await getStoreSchedule();
     res.json({
-      studios: cfg.STUDIOS.map(({ id, name, price }) => ({ id, name, price })),
+      studios: cfg.STUDIOS.map(({ id, name, price, image }) => ({ id, name, price, image })),
       shootCategories: cfg.SHOOT_CATEGORIES,
       shootTypes: cfg.SHOOT_TYPES,
       slots: B.buildSlots(),

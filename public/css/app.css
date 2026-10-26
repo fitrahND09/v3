@@ -219,6 +219,10 @@ h2 { margin: 9px 0 14px; font-size: 1.12rem; }
   transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
 }
 .chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 11px 12px; }
+.studio-thumbnail { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; margin-bottom: 5px; background: var(--accent-soft); }
+.studio-preview { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.studio-preview img { width: 82px; height: 58px; object-fit: cover; border-radius: 8px; background: var(--accent-soft); }
+.studio-preview div { display: grid; gap: 3px; }
 .chip small, .shoot-type-heading small, .shoot-type-people { color: var(--muted); }
 .chip[aria-pressed="true"], .shoot-type[aria-pressed="true"] {
   border-color: var(--accent);

@@ -7,10 +7,10 @@ module.exports = {
 
   // Daftar studio. price hanya fallback untuk booking lama yang belum memiliki paket.
   STUDIOS: [
-    { id: 1, name: 'Studio 1' },
-    { id: 2, name: 'Studio 2' },
-    { id: 3, name: 'Studio 3' },
-    { id: 4, name: 'Studio 4' },
+    { id: 1, name: 'Studio 1', image: '/images/studio satu.png' },
+    { id: 2, name: 'Studio 2', image: '/images/studio dua.png' },
+    { id: 3, name: 'Studio 3', image: '/images/studio tiga.png' },
+    { id: 4, name: 'Studio 4', image: '/images/studio empat.png' },
   ],
 
   // Paket pemotretan dan harga yang dipakai saat booking/pembayaran dibuat.

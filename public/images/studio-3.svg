@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4c4bd"/><stop offset="1" stop-color="#9d5368"/></linearGradient></defs>
+  <rect width="640" height="360" fill="url(#g)"/><circle cx="180" cy="170" r="92" fill="#ffe8d9" opacity=".65"/><rect x="330" y="90" width="190" height="180" rx="95" fill="#f8d7cb" opacity=".5"/><text x="40" y="70" fill="#fff4ed" font-family="Georgia" font-size="32">Studio 3</text>
+</svg>

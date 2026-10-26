@@ -85,6 +85,8 @@
         $('shoot-type-list').hidden = true;
         setMsg($('shoot-type-msg'), 'Pilih kategori pemotretan terlebih dahulu.');
         $('studio-list').textContent = '';
+        $('studio-preview').hidden = true;
+        $('studio-preview-image').removeAttribute('src');
         $('slots').textContent = '';
         $('my-bookings').textContent = '';
         $('cart-count').textContent = '0';
@@ -209,6 +211,22 @@
         });
       }
 
+      function renderStudioPreview() {
+        const studio = bk.cfg && bk.cfg.studios.find((item) => item.id === bk.studio);
+        const preview = $('studio-preview');
+        if (!studio) {
+          preview.hidden = true;
+          return;
+        }
+
+        const image = $('studio-preview-image');
+        image.alt = studio.name;
+        image.src = studio.image || '';
+        image.hidden = !studio.image;
+        $('studio-preview-name').textContent = studio.name;
+        preview.hidden = false;
+      }
+
       function renderStudios() {
         const box = $('studio-list');
         box.textContent = '';
@@ -217,6 +235,14 @@
           btn.type = 'button';
           btn.className = 'chip';
           btn.dataset.studio = String(s.id);
+          const image = document.createElement('img');
+          image.className = 'studio-thumbnail';
+          image.src = s.image || '';
+          image.alt = '';
+          image.loading = 'lazy';
+          image.addEventListener('error', () => {
+            image.hidden = true;
+          });
           const name = document.createElement('strong');
           name.textContent = s.name;
           const price = document.createElement('small');
@@ -224,16 +250,18 @@
             ? 'Pilih paket terlebih dahulu'
             : bk.studio === s.id ? 'Studio dipilih' : 'Pilih studio';
           btn.disabled = !bk.shootTypeId;
-          btn.append(name, price);
+          btn.append(image, name, price);
           btn.addEventListener('click', () => {
             bk.studio = s.id;
             markStudio();
+            renderStudioPreview();
             setMsg($('booking-msg'), '');
             loadSlots();
           });
           box.appendChild(btn);
         });
         markStudio();
+        renderStudioPreview();
       }
 
       // Ringkasan pilihan + petunjuk di bawah daftar jam
