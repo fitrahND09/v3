@@ -119,6 +119,15 @@
             side.appendChild(balanceButton);
           }
 
+          if (b.canRequestChange) {
+            const changeButton = document.createElement('button');
+            changeButton.type = 'button';
+            changeButton.className = 'btn-small change';
+            changeButton.textContent = 'Minta ganti jadwal';
+            changeButton.addEventListener('click', () => App.scheduleChanges.openChangeRequest(b));
+            side.appendChild(changeButton);
+          }
+
           if (b.canCancel) {
             const btn = document.createElement('button');
             btn.type = 'button';
