@@ -140,7 +140,7 @@ module.exports = {
   // Contoh bawaan: 09:00-21:00 dengan sesi 60 menit, jadi jam mulai 09:00, 10:00, ... 20:00.
   OPEN_TIME: '10:00',
   CLOSE_TIME: '16:00',
-  SLOT_MINUTES:20 ,
+  SLOT_MINUTES:60 ,
   BREAKS: [{ start: '12:00', end: '13:00' }],
 
   // Booking hanya boleh sampai sekian hari ke depan.
